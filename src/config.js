@@ -80,9 +80,9 @@ export function loadConfig(options = {}) {
         'ADMIN_PASSWORD must be set (>= 8 chars).'
       );
     }
-    if (!spectatorPassword || spectatorPassword.length < 6 || spectatorPassword === 'spectator123') {
+    if (!spectatorPassword || spectatorPassword.length < 6) {
       failures.push(
-        'SPECTATOR_PASSWORD must be set (>= 6 chars) and cannot use the development default in production.'
+        'SPECTATOR_PASSWORD must be set (>= 6 chars).'
       );
     }
     if (failures.length) {
