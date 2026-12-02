@@ -139,10 +139,12 @@ describe('Phase 4 Playwright Browser End-to-End Auction Suite', () => {
         () => document.getElementById('pName')?.textContent?.includes('Vikram Paceman')
       );
 
-      // Spectator live WebSocket sync shows Vikram Paceman immediately!
+      // Spectator live WebSocket sync shows Vikram Paceman immediately, and connectionBanner stays hidden!
       await specPage.waitForFunction(
         () => document.getElementById('pName')?.textContent?.includes('Vikram Paceman')
       );
+      assert.equal(await adminPage.locator('#connectionBanner').isVisible(), false);
+      assert.equal(await specPage.locator('#connectionBanner').isVisible(), false);
 
       // 6. Bid, undo bid, bid again, mark SOLD -> verify Spectator updates live
       await adminPage.click('#placeBidBtn');

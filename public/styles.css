@@ -2295,6 +2295,11 @@ tbody tr.is-selected {
   }
 }
 
+.connection-banner[hidden],
+.players-pagination[hidden] {
+  display: none;
+}
+
 .connection-banner {
   position: sticky;
   top: 0;
