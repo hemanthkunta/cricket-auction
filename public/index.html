@@ -244,6 +244,7 @@
               <button type="button" class="danger" id="markUnsoldBtn">✕ UNSOLD</button>
               <button type="button" class="secondary" id="undoBidBtn">Undo last bid</button>
               <button type="button" class="secondary" id="resetBidBtn">Reset bid</button>
+              <button type="button" class="danger" id="undoSoldBtn" hidden>Undo Sold</button>
               <button type="button" class="secondary" id="clearStageBtn" hidden>Clear / Next player</button>
             </div>
             <p id="deskFeedback" class="desk-feedback" role="status" aria-live="polite" hidden></p>
@@ -286,6 +287,7 @@
           <div class="row admin-only">
             <button type="button" id="openImportExcelBtn">Upload Excel</button>
             <button type="button" class="secondary" id="toggleSelectAllPlayersBtn">Select all</button>
+            <button type="button" class="secondary" id="requeueSelectedPlayersBtn" disabled>Re-queue selected</button>
             <button type="button" class="danger" id="deleteSelectedPlayersBtn" disabled>Delete selected</button>
             <button type="button" class="secondary" id="requeueUnsoldBtn">Re-queue all unsold</button>
             <button type="button" class="danger" id="deleteAllPlayersBtn">Delete all players</button>

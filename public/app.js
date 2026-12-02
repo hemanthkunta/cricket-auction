@@ -732,6 +732,8 @@ function render() {
   document.getElementById('markUnsoldBtn').disabled = isFinalizedOnStage;
   document.getElementById('undoBidBtn').disabled = isFinalizedOnStage || !activeTeam;
   document.getElementById('resetBidBtn').disabled = isFinalizedOnStage || !activeTeam;
+  const undoSoldBtn = document.getElementById('undoSoldBtn');
+  if (undoSoldBtn) undoSoldBtn.hidden = !isSoldOnStage;
   document.getElementById('clearStageBtn').hidden = !isFinalizedOnStage;
 
   // Dropdowns (preserve franchise selection where possible)
@@ -981,6 +983,17 @@ function syncPlayerSelectionUI(filtered = getFilteredPlayers()) {
     const count = selectedPlayerIds.size;
     delSelBtn.disabled = count === 0;
     delSelBtn.textContent = count ? `Delete selected (${count})` : 'Delete selected';
+  }
+
+  const reqSelBtn = document.getElementById('requeueSelectedPlayersBtn');
+  if (reqSelBtn) {
+    const nonPendingSelected = state.players.filter(
+      (p) => selectedPlayerIds.has(p.id) && p.status !== 'Pending'
+    ).length;
+    reqSelBtn.disabled = nonPendingSelected === 0;
+    reqSelBtn.textContent = nonPendingSelected
+      ? `Re-queue selected (${nonPendingSelected})`
+      : 'Re-queue selected';
   }
 }
 
@@ -1812,6 +1825,29 @@ document.getElementById('resetBidBtn').addEventListener('click', async () => {
   }
 });
 
+document.getElementById('undoSoldBtn')?.addEventListener('click', async () => {
+  const p = currentPlayer();
+  if (!p || p.status !== 'Sold') return;
+  const teamName = teamById(p.teamId)?.name || 'the winning franchise';
+  const ok = await openConfirm({
+    title: 'Undo player sale?',
+    message: `Revert SOLD status for "${p.name}" and refund ${money(p.finalBid)} back to ${teamName}?`,
+    confirmText: 'Undo Sold',
+    danger: true,
+  });
+  if (!ok) return;
+  setDeskFeedback('');
+  try {
+    await api('/api/auction/undo-sold', { method: 'POST' });
+    const msg = `Reverted sale of ${p.name}. Returned to Pending bidding.`;
+    setDeskFeedback(msg);
+    showToast(msg, 'success');
+  } catch (err) {
+    setDeskFeedback(err.message, 'error');
+    showToast(err.message, 'error');
+  }
+});
+
 document.getElementById('clearStageBtn').addEventListener('click', async () => {
   setDeskFeedback('');
   try {
@@ -2083,6 +2119,37 @@ document.getElementById('toggleSelectAllPlayersBtn').addEventListener('click', (
   const allVisibleSelected =
     filtered.length > 0 && filtered.every((p) => selectedPlayerIds.has(p.id));
   setFilteredPlayersSelected(!allVisibleSelected);
+});
+
+document.getElementById('requeueSelectedPlayersBtn')?.addEventListener('click', async () => {
+  const ids = state.players
+    .filter((p) => selectedPlayerIds.has(p.id) && p.status !== 'Pending')
+    .map((p) => p.id);
+  if (!ids.length) {
+    showToast('Select at least one Sold or Unsold player to re-queue.');
+    return;
+  }
+  const soldCount = state.players.filter(
+    (p) => selectedPlayerIds.has(p.id) && p.status === 'Sold'
+  ).length;
+  const ok = await openConfirm({
+    title: 'Re-queue selected players?',
+    message: `Move ${ids.length} selected player${ids.length === 1 ? '' : 's'} back to Pending?${soldCount ? ' Sold amounts will be refunded to franchise purses.' : ''}`,
+    confirmText: `Re-queue (${ids.length})`,
+    danger: false,
+  });
+  if (!ok) return;
+  try {
+    const res = await api('/api/players/requeue-selected', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    });
+    selectedPlayerIds.clear();
+    syncPlayerSelectionUI();
+    showToast(`Re-queued ${res.count} selected player(s) back to Pending.`, 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
 });
 
 document.getElementById('deleteSelectedPlayersBtn').addEventListener('click', async () => {

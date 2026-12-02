@@ -586,6 +586,19 @@ export function createAppServer(options = {}) {
     }
   });
 
+  app.post('/api/players/requeue-selected', auth.requireAdmin, (req, res, next) => {
+    try {
+      const { count } = db.requeueSelectedPlayers(req.body?.ids);
+      broadcastState({
+        action: 'players:requeued-selected',
+        summary: `Re-queued ${count} selected player${count === 1 ? '' : 's'}`,
+      });
+      res.json({ count, state: db.getFullState() });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   const handleDeleteAllPlayers = (_req, res, next) => {
     try {
       const { count, photoUrls } = db.deleteAllPlayers();
@@ -688,6 +701,19 @@ export function createAppServer(options = {}) {
       broadcastState({
         action: 'auction:sold',
         summary: `SOLD! ${result.player.name} to ${result.team.name} for ₹${result.finalBid.toLocaleString('en-IN')}`,
+      });
+      res.json({ state: db.getFullState() });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/auction/undo-sold', auth.requireAdmin, (_req, res, next) => {
+    try {
+      const result = db.undoSold();
+      broadcastState({
+        action: 'auction:undo-sold',
+        summary: `Undid sale for ${result.player.name}`,
       });
       res.json({ state: db.getFullState() });
     } catch (err) {

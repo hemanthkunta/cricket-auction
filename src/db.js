@@ -1135,6 +1135,54 @@ export class AuctionDatabase {
     });
   }
 
+  undoSold() {
+    return this.#tx(() => {
+      const auction = this.db.prepare('SELECT * FROM auction_state WHERE id = 1').get();
+      if (!auction?.current_player_id) {
+        throw new DomainError('Select a player first.');
+      }
+
+      const player = this.db
+        .prepare('SELECT * FROM players WHERE id = ?')
+        .get(auction.current_player_id);
+      if (!player) throw new DomainError('Current player not found.', 404);
+      if (player.status !== 'Sold') {
+        throw new DomainError('Only a Sold player on the stage can have their sale undone.');
+      }
+
+      if (player.team_id) {
+        this.db
+          .prepare('UPDATE teams SET spent = MAX(0, spent - ?) WHERE id = ?')
+          .run(player.final_bid, player.team_id);
+      }
+
+      this.db
+        .prepare(
+          "UPDATE players SET status = 'Pending', team_id = NULL, final_bid = 0, sold_at = NULL WHERE id = ?"
+        )
+        .run(player.id);
+
+      const latestBid = this.db
+        .prepare(
+          'SELECT team_id, amount FROM bid_history WHERE player_id = ? ORDER BY rowid DESC LIMIT 1'
+        )
+        .get(player.id);
+
+      const restoredBid = latestBid ? latestBid.amount : player.base;
+      const restoredTeamId = latestBid ? latestBid.team_id : null;
+
+      this.db
+        .prepare(
+          `UPDATE auction_state
+           SET started = 1, current_player_id = ?, current_bid = ?, current_team_id = ?, updated_at = datetime('now')
+           WHERE id = 1`
+        )
+        .run(player.id, restoredBid, restoredTeamId);
+
+      return { player, refundedAmount: player.final_bid, restoredBid };
+    });
+  }
+
   markUnsold() {
     return this.#tx(() => {
       const auction = this.db.prepare('SELECT * FROM auction_state WHERE id = 1').get();
@@ -1224,6 +1272,65 @@ export class AuctionDatabase {
         )
         .run();
       return { count: Number(result.changes || 0) };
+    });
+  }
+
+  requeueSelectedPlayers(ids) {
+    const cleanIds = [
+      ...new Set(
+        (Array.isArray(ids) ? ids : [])
+          .map((id) => String(id || '').trim())
+          .filter(Boolean)
+      ),
+    ];
+    if (!cleanIds.length) {
+      throw new DomainError('Select at least one player to re-queue.');
+    }
+
+    return this.#tx(() => {
+      const placeholders = cleanIds.map(() => '?').join(', ');
+      const targets = this.db
+        .prepare(`SELECT id, status, team_id, final_bid FROM players WHERE id IN (${placeholders})`)
+        .all(...cleanIds)
+        .filter((p) => p.status !== 'Pending');
+
+      if (!targets.length) {
+        return { count: 0 };
+      }
+
+      const targetIds = targets.map((p) => p.id);
+      const targetPlaceholders = targetIds.map(() => '?').join(', ');
+
+      for (const p of targets) {
+        if (p.status === 'Sold' && p.team_id) {
+          this.db
+            .prepare('UPDATE teams SET spent = MAX(0, spent - ?) WHERE id = ?')
+            .run(p.final_bid, p.team_id);
+        }
+      }
+
+      this.db
+        .prepare(`DELETE FROM bid_history WHERE player_id IN (${targetPlaceholders})`)
+        .run(...targetIds);
+
+      const res = this.db
+        .prepare(
+          `UPDATE players
+           SET status = 'Pending', team_id = NULL, final_bid = 0, sold_at = NULL
+           WHERE id IN (${targetPlaceholders})`
+        )
+        .run(...targetIds);
+
+      const auction = this.db.prepare('SELECT current_player_id FROM auction_state WHERE id = 1').get();
+      if (auction?.current_player_id && targetIds.includes(auction.current_player_id)) {
+        this.db
+          .prepare(
+            "UPDATE auction_state SET current_player_id = NULL, current_bid = 0, current_team_id = NULL, updated_at = datetime('now') WHERE id = 1"
+          )
+          .run();
+      }
+
+      return { count: Number(res.changes || 0) };
     });
   }
 
