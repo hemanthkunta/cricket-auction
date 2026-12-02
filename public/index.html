@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PPL Season 2 | Auction Control</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Cinzel:wght@700;900&family=Rajdhani:wght@600;700&display=swap">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="bg-lights" id="bgLights" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-lockup">
+        <svg class="brand-cup" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <defs>
+            <linearGradient id="cupGoldMain" x1="12" y1="6" x2="52" y2="58" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#fff8d6"/>
+              <stop offset="28%" stop-color="#f8d262"/>
+              <stop offset="60%" stop-color="#d4931d"/>
+              <stop offset="85%" stop-color="#ffe794"/>
+              <stop offset="100%" stop-color="#9f6108"/>
+            </linearGradient>
+            <linearGradient id="cupRimShine" x1="16" y1="8" x2="48" y2="14" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+              <stop offset="50%" stop-color="#ffeaa1" stop-opacity="0.85"/>
+              <stop offset="100%" stop-color="#d4931d" stop-opacity="0.8"/>
+            </linearGradient>
+            <linearGradient id="cupBaseGrad" x1="20" y1="46" x2="44" y2="60" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#f6cc5e"/>
+              <stop offset="50%" stop-color="#8b5208"/>
+              <stop offset="100%" stop-color="#ffe58e"/>
+            </linearGradient>
+          </defs>
+          <!-- Left & right trophy handles -->
+          <path d="M18 15H10C8.5 15 7.5 16.5 8 18.5C9.5 25.5 13.5 30 19.5 31" stroke="url(#cupGoldMain)" stroke-width="3.2" stroke-linecap="round"/>
+          <path d="M46 15H54C55.5 15 56.5 16.5 56 18.5C54.5 25.5 50.5 30 44.5 31" stroke="url(#cupGoldMain)" stroke-width="3.2" stroke-linecap="round"/>
+          <!-- Main chalice bowl -->
+          <path d="M17 10H47V22C47 31.2 40.3 38.8 32 39.8C23.7 38.8 17 31.2 17 22V10Z" fill="url(#cupGoldMain)"/>
+          <!-- Rim highlight -->
+          <rect x="15" y="8.5" width="34" height="3.8" rx="1.9" fill="url(#cupRimShine)"/>
+          <!-- Gloss reflection inside cup -->
+          <path d="M22 14.5C22 23 24.5 31 28.5 35.2" stroke="#fff9df" stroke-opacity="0.55" stroke-width="2.4" stroke-linecap="round"/>
+          <!-- Cricket star emblem -->
+          <path d="M32 17L34.1 21.4L39 22.1L35.5 25.5L36.3 30.3L32 28L27.7 30.3L28.5 25.5L25 22.1L29.9 21.4L32 17Z" fill="#fff8dc" fill-opacity="0.9"/>
+          <!-- Stem & pedestal -->
+          <path d="M28.5 39.2H35.5L36.8 48H27.2L28.5 39.2Z" fill="url(#cupGoldMain)"/>
+          <rect x="21" y="48" width="22" height="4.5" rx="2.2" fill="url(#cupRimShine)"/>
+          <rect x="17" y="52.5" width="30" height="6" rx="2.5" fill="url(#cupBaseGrad)"/>
+        </svg>
+        <div class="brand-text">
+          <div class="brand-title">
+            <span class="brand-ppl">PPL</span> <span class="brand-season">SEASON 2</span>
+          </div>
+          <small class="brand-sub">PASHAMYLARAM PREMIER LEAGUE 2026</small>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <button type="button" class="secondary settings-trigger" id="settingsBtn" hidden aria-expanded="false" aria-controls="settingsMenu">⚙ Settings</button>
+
+  <div id="settingsMenu" class="settings-menu" role="region" aria-label="Auction settings" hidden>
+    <div class="settings-section">
+      <div class="menu-head-row">
+        <div class="settings-label">Live Status</div>
+        <button type="button" class="secondary sm menu-back-btn" id="settingsBackBtn" aria-label="Back from settings menu">← Back</button>
+      </div>
+      <div class="settings-pills">
+        <span class="pill sync-pill" id="syncStatus" title="Real-time WebSocket connection" hidden>CONNECTING...</span>
+        <span class="pill" id="auctionState" hidden>AUCTION NOT STARTED</span>
+        <span class="pill" id="userRoleBadge" hidden></span>
+      </div>
+    </div>
+    <div class="settings-section">
+      <div class="settings-label">Controls</div>
+      <div class="settings-actions">
+        <button type="button" class="secondary" id="soundToggleBtn" hidden aria-pressed="true">Sound: ON</button>
+        <button type="button" class="secondary admin-only" id="toggleSpectatorBtn" hidden>Spectator View</button>
+        <button type="button" class="secondary admin-only" id="copySpectatorLinkBtn" hidden>Copy Spectator Link</button>
+        <button type="button" class="secondary admin-only control-only" id="exportCsvHeaderBtn" hidden>Export CSV</button>
+        <button type="button" class="danger admin-only control-only" id="resetAllBtn" hidden>Reset demo data</button>
+        <button type="button" class="secondary" id="logoutBtn" hidden>Sign out</button>
+      </div>
+    </div>
+  </div>
+
+  <section id="loginScreen" class="login-screen">
+    <div class="box login-card">
+      <h1 class="dialog-title login-title">Sign in to PPL Season 2</h1>
+      <form id="loginForm" novalidate>
+        <div class="field">
+          <label for="loginUsername">Username</label>
+          <input id="loginUsername" name="username" type="text" autocomplete="username" enterkeyhint="next" autocorrect="off" autocapitalize="none" spellcheck="false" required autofocus placeholder="Enter username">
+        </div>
+        <div class="field" style="margin-top: 12px">
+          <label for="loginPassword">Password</label>
+          <div class="password-wrap">
+            <input id="loginPassword" name="password" type="password" autocomplete="current-password" enterkeyhint="done" required placeholder="Enter password">
+            <button type="button" class="secondary sm" id="toggleLoginPwBtn" aria-pressed="false" aria-label="Show password">Show</button>
+          </div>
+        </div>
+        <p id="loginError" class="error-text" role="alert" hidden></p>
+        <div class="actions" style="margin-top: 16px">
+          <button type="submit" id="loginSubmitBtn" style="width: 100%">Sign in</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <main class="wrap" id="appMain" hidden>
+    <div class="tablist-scroll control-only" id="tabsContainer">
+      <div class="tabs" role="tablist" aria-label="Auction sections">
+        <button type="button" role="tab" id="tab-live" aria-selected="true" tabindex="0" data-tab="live">Live Auction</button>
+        <button type="button" role="tab" id="tab-players" aria-selected="false" tabindex="-1" data-tab="players">Players</button>
+        <button type="button" role="tab" id="tab-teams" aria-selected="false" tabindex="-1" data-tab="teams">Franchises</button>
+        <button type="button" role="tab" id="tab-results" aria-selected="false" tabindex="-1" data-tab="results">Results</button>
+        <button type="button" role="tab" id="tab-accounts" aria-selected="false" tabindex="-1" data-tab="accounts" class="admin-only">Stream Viewers</button>
+      </div>
+    </div>
+
+    <!-- LIVE AUCTION PANEL -->
+    <section id="panel-live" role="tabpanel" aria-labelledby="tab-live" class="section">
+      <div class="grid control-only">
+        <div class="card">
+          <div class="stat">Registered players</div>
+          <div class="num" id="registered">0</div>
+        </div>
+        <div class="card card-sold">
+          <div class="stat">Players sold</div>
+          <div class="num" id="soldCount">0</div>
+        </div>
+        <div class="card card-unsold">
+          <div class="stat">Players unsold</div>
+          <div class="num" id="unsoldCount">0</div>
+        </div>
+      </div>
+
+      <div class="grid grid-4 spectator-only" id="spectatorStatsGrid">
+        <div class="card">
+          <div class="stat">Total players</div>
+          <div class="num" id="specRegisteredCount">0</div>
+        </div>
+        <div class="card card-sold">
+          <div class="stat">Sold</div>
+          <div class="num" id="specSoldCount">0</div>
+        </div>
+        <div class="card card-unsold">
+          <div class="stat">Unsold</div>
+          <div class="num" id="specUnsoldCount">0</div>
+        </div>
+        <div class="card card-left">
+          <div class="stat">Not done / Left</div>
+          <div class="num" id="specLeftCount">0</div>
+        </div>
+      </div>
+
+      <div class="auction">
+        <div class="box">
+          <div class="box-head">
+            <h2 id="liveStageHeading">Live bidding desk</h2>
+            <span class="muted control-only" id="pendingCountLabel">0 pending</span>
+          </div>
+
+          <div class="player" id="playerCard">
+            <div class="avatar-frame" id="avatarFrame">
+              <div class="avatar" id="avatar">P</div>
+              <div class="sold-stamp-round" id="soldStamp" hidden>
+                <span id="soldStampText">SOLD</span>
+              </div>
+            </div>
+            <div class="player-stage-info">
+              <h3 id="pName" class="player-stage-name">No player selected</h3>
+              <div class="muted" id="pRole">Select a player to begin</div>
+              <div class="player-bio muted" id="pBio" hidden></div>
+              <div class="muted" id="bidPriceLabel">CURRENT BID</div>
+              <div class="price" id="currentBid">₹0</div>
+              <div class="bid-team-badge" id="bidTeam">No active bid</div>
+              <div class="sold-team-summary" id="soldTeamSummary" hidden>
+                <span id="soldStampTeam">Sold to —</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="admin-only" id="biddingControls">
+            <search class="live-search-wrap" style="margin-top: 14px">
+              <div class="row" style="align-items: end">
+                <div class="field">
+                  <label for="livePlayerSearch">Search player to select (by ID, name, father name, role or style)</label>
+                  <input id="livePlayerSearch" type="search" placeholder="Search by ID (e.g. PPL001), name, father name, role..." autocomplete="off" spellcheck="false">
+                </div>
+                <span class="muted" id="liveSearchCount" aria-live="polite"></span>
+              </div>
+              <div id="liveSearchMatches" class="live-search-matches" hidden></div>
+            </search>
+
+            <div class="row" style="margin-top: 10px">
+              <div class="field">
+                <label for="playerSelect">Select player</label>
+                <select id="playerSelect" name="playerId"></select>
+              </div>
+              <div class="field">
+                <label for="increment">Bid increment</label>
+                <select id="increment" name="increment">
+                  <option value="100">₹100</option>
+                  <option value="200">₹200</option>
+                  <option value="300">₹300</option>
+                  <option value="400">₹400</option>
+                  <option value="500" selected>₹500</option>
+                  <option value="600">₹600</option>
+                  <option value="700">₹700</option>
+                  <option value="800">₹800</option>
+                  <option value="900">₹900</option>
+                  <option value="1000">₹1,000</option>
+                  <option value="1100">₹1,100</option>
+                  <option value="1200">₹1,200</option>
+                  <option value="1300">₹1,300</option>
+                  <option value="1400">₹1,400</option>
+                  <option value="1500">₹1,500</option>
+                  <option value="1600">₹1,600</option>
+                  <option value="1700">₹1,700</option>
+                  <option value="1800">₹1,800</option>
+                  <option value="1900">₹1,900</option>
+                  <option value="2000">₹2,000</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="row" style="margin-top: 10px">
+              <div class="field">
+                <label for="bidFranchise">Franchise placing bid</label>
+                <select id="bidFranchise" name="teamId"></select>
+              </div>
+              <button type="button" class="secondary" id="bidBaseBtn" hidden>Bid Base Price</button>
+              <button type="button" id="placeBidBtn">Place bid + increment</button>
+            </div>
+
+            <div class="bidbuttons">
+              <button type="button" class="green" id="markSoldBtn">✓ SOLD</button>
+              <button type="button" class="danger" id="markUnsoldBtn">✕ UNSOLD</button>
+              <button type="button" class="secondary" id="undoBidBtn">Undo last bid</button>
+              <button type="button" class="secondary" id="resetBidBtn">Reset bid</button>
+              <button type="button" class="secondary" id="clearStageBtn" hidden>Clear / Next player</button>
+            </div>
+            <p id="deskFeedback" class="desk-feedback" role="status" aria-live="polite" hidden></p>
+          </div>
+
+          <div class="bid-history-wrap control-only">
+            <h3>Recent live bids</h3>
+            <ul id="bidHistoryList" class="bid-history-list">
+              <li class="muted">No bids placed yet for the active player.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="box control-only">
+          <h2>Franchise purse monitor</h2>
+          <div id="liveTeams" class="teamgrid teamgrid-single"></div>
+          <div class="notice">
+            Persisted in SQLite and synced in real time to all connected phones &amp; screens. Purse is deducted automatically when a player is marked SOLD.
+          </div>
+        </div>
+
+        <div class="box spectator-only" id="spectatorSoldBox" hidden>
+          <div class="box-head">
+            <h2>Sold Players by Team</h2>
+            <span class="muted" id="spectatorSoldTotal">0 sold</span>
+          </div>
+          <div id="spectatorTeamSold" class="teamgrid teamgrid-single"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PLAYERS PANEL -->
+    <section id="panel-players" role="tabpanel" aria-labelledby="tab-players" class="section" hidden>
+      <div class="box">
+        <div class="box-head">
+          <div class="row" style="align-items: center; gap: 10px">
+            <button type="button" class="secondary sm menu-back-btn" data-back-tab="live" aria-label="Back from Players">← Back</button>
+            <h2>Player registration / database</h2>
+          </div>
+          <div class="row admin-only">
+            <button type="button" id="openImportExcelBtn">Upload Excel</button>
+            <button type="button" class="secondary" id="toggleSelectAllPlayersBtn">Select all</button>
+            <button type="button" class="danger" id="deleteSelectedPlayersBtn" disabled>Delete selected</button>
+            <button type="button" class="secondary" id="requeueUnsoldBtn">Re-queue all unsold</button>
+            <button type="button" class="danger" id="deleteAllPlayersBtn">Delete all players</button>
+          </div>
+        </div>
+
+        <form id="addPlayerForm" class="admin-only" novalidate>
+          <div class="form-grid-player">
+            <div class="field field-age">
+              <label for="newPlayerNo">Player ID</label>
+              <input id="newPlayerNo" name="playerNo" type="text" placeholder="Auto (PPL001)" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="field">
+              <label for="newName">Player name <span aria-hidden="true">*</span></label>
+              <input id="newName" name="name" required maxlength="100" placeholder="Enter player name" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="newFatherName">Father name</label>
+              <input id="newFatherName" name="fatherName" maxlength="100" placeholder="Enter father name" autocomplete="off">
+            </div>
+            <div class="field field-age">
+              <label for="newAge">Age</label>
+              <input id="newAge" name="age" type="number" min="5" max="99" placeholder="Age">
+            </div>
+            <div class="field">
+              <label for="newRole">Role</label>
+              <select id="newRole" name="role">
+                <option value="Batter">Batter</option>
+                <option value="Bowler">Bowler</option>
+                <option value="All-rounder">All-rounder</option>
+                <option value="Wicketkeeper">Wicketkeeper</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="newBattingStyle">Batting style</label>
+              <select id="newBattingStyle" name="battingStyle">
+                <option value="">Select batting style</option>
+                <option value="Right-hand bat">Right-hand bat</option>
+                <option value="Left-hand bat">Left-hand bat</option>
+                <option value="Right-hand opener">Right-hand opener</option>
+                <option value="Left-hand opener">Left-hand opener</option>
+                <option value="Right-hand middle order">Right-hand middle order</option>
+                <option value="Left-hand middle order">Left-hand middle order</option>
+                <option value="Right-hand finisher">Right-hand finisher</option>
+                <option value="Left-hand finisher">Left-hand finisher</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="newBowlingStyle">Bowling style</label>
+              <select id="newBowlingStyle" name="bowlingStyle">
+                <option value="">Select bowling style</option>
+                <option value="None / Does not bowl">None / Does not bowl</option>
+                <option value="Right-arm fast">Right-arm fast</option>
+                <option value="Left-arm fast">Left-arm fast</option>
+                <option value="Right-arm medium">Right-arm medium</option>
+                <option value="Left-arm medium">Left-arm medium</option>
+                <option value="Right-arm off-break">Right-arm off-break</option>
+                <option value="Right-arm leg-break">Right-arm leg-break</option>
+                <option value="Left-arm orthodox">Left-arm orthodox</option>
+                <option value="Left-arm unorthodox">Left-arm unorthodox</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="newBase">Base price (₹)</label>
+              <div class="price-stepper">
+                <button type="button" class="secondary stepper-btn" data-step-target="newBase" data-step="-100" aria-label="Decrease base price by 100">−</button>
+                <input id="newBase" name="base" type="number" min="0" step="100" value="300" required>
+                <button type="button" class="secondary stepper-btn" data-step-target="newBase" data-step="100" aria-label="Increase base price by 100">+</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="newPhoto">Player photo (JPG/PNG/WebP)</label>
+              <input id="newPhoto" name="photo" type="file" accept="image/jpeg,image/png,image/webp">
+            </div>
+            <div class="field field-submit">
+              <button type="submit" id="addPlayerSubmit">+ Add player</button>
+            </div>
+          </div>
+        </form>
+
+        <search class="search-bar">
+          <div class="row" style="margin-top: 18px; align-items: end">
+            <div class="field" style="min-width: 240px; max-width: 520px">
+              <label for="playerSearch">Search players by ID no, name, father name, role, style, status or franchise</label>
+              <input id="playerSearch" type="search" placeholder="Search by ID no or details..." autocomplete="off" spellcheck="false">
+            </div>
+            <span class="muted" id="playerSearchCount" aria-live="polite"></span>
+          </div>
+        </search>
+
+        <div class="tablewrap" tabindex="0" role="region" aria-labelledby="players-table-caption" style="margin-top: 12px">
+          <table class="responsive-table">
+            <caption id="players-table-caption" class="visually-hidden">Registered auction players</caption>
+            <thead>
+              <tr>
+                <th class="admin-only col-select">
+                  <input type="checkbox" id="selectAllPlayersCheckbox" class="select-checkbox" aria-label="Select all visible players">
+                </th>
+                <th>Player</th>
+                <th>Role &amp; Styles</th>
+                <th>Base price</th>
+                <th>Status</th>
+                <th>Franchise</th>
+                <th>Final bid</th>
+                <th class="admin-only">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="playersTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- FRANCHISES PANEL -->
+    <section id="panel-teams" role="tabpanel" aria-labelledby="tab-teams" class="section" hidden>
+      <div class="box">
+        <div class="box-head">
+          <div class="row" style="align-items: center; gap: 10px">
+            <button type="button" class="secondary sm menu-back-btn" data-back-tab="live" aria-label="Back from Franchises">← Back</button>
+            <h2>Franchise setup</h2>
+          </div>
+        </div>
+        <form id="addTeamForm" class="admin-only" novalidate>
+          <div class="row">
+            <div class="field">
+              <label for="teamName">Franchise name <span aria-hidden="true">*</span></label>
+              <input id="teamName" name="name" required maxlength="80" placeholder="Enter franchise name" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="teamPurse">Starting purse (₹)</label>
+              <input id="teamPurse" name="purse" type="number" min="1" step="100" value="10000" required>
+            </div>
+            <button type="submit" id="addTeamSubmit">+ Add franchise</button>
+          </div>
+        </form>
+        <div id="teamCards" class="teamgrid" style="margin-top: 18px"></div>
+      </div>
+    </section>
+
+    <!-- RESULTS PANEL -->
+    <section id="panel-results" role="tabpanel" aria-labelledby="tab-results" class="section" hidden>
+      <div class="box">
+        <div class="box-head">
+          <div class="row" style="align-items: center; gap: 10px">
+            <button type="button" class="secondary sm menu-back-btn" data-back-tab="live" aria-label="Back from Results">← Back</button>
+            <h2>Final auction results</h2>
+            <span class="pill" id="resultsFilterBadge">All (0)</span>
+          </div>
+          <div class="results-menu-wrap">
+            <button type="button" class="secondary sm icon-dots-btn" id="resultsMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="resultsMenu" aria-label="Show sold, unsold, pending totals and Excel downloads" title="Auction breakdown &amp; Excel downloads">⋮</button>
+            <div id="resultsMenu" class="results-dropdown" role="menu" hidden>
+              <div class="menu-head-row">
+                <div class="results-dropdown-title">Members Breakdown</div>
+                <button type="button" class="secondary sm menu-back-btn" id="resultsMenuBackBtn" aria-label="Close breakdown menu">← Back</button>
+              </div>
+              <button type="button" class="results-menu-item active" role="menuitem" data-results-filter="all">
+                <span>All Members</span>
+                <span class="pill" id="resultsMenuAllCount">0</span>
+              </button>
+              <button type="button" class="results-menu-item" role="menuitem" data-results-filter="sold">
+                <span>Total Sold</span>
+                <span class="pill sold" id="resultsMenuSoldCount">0</span>
+              </button>
+              <button type="button" class="results-menu-item" role="menuitem" data-results-filter="unsold">
+                <span>Total Unsold</span>
+                <span class="pill unsold" id="resultsMenuUnsoldCount">0</span>
+              </button>
+              <button type="button" class="results-menu-item" role="menuitem" data-results-filter="pending">
+                <span>Total Pending</span>
+                <span class="pill pending" id="resultsMenuPendingCount">0</span>
+              </button>
+              <div class="results-dropdown-divider"></div>
+              <div class="results-dropdown-title">Download Excel (.xlsx)</div>
+              <button type="button" class="green sm results-menu-download" role="menuitem" data-export-xlsx="all">
+                Download All Data (.xlsx)
+              </button>
+              <div class="results-download-grid">
+                <button type="button" class="secondary sm" role="menuitem" data-export-xlsx="sold">Sold .xlsx</button>
+                <button type="button" class="secondary sm" role="menuitem" data-export-xlsx="unsold">Unsold .xlsx</button>
+                <button type="button" class="secondary sm" role="menuitem" data-export-xlsx="pending">Pending .xlsx</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="tablewrap" tabindex="0" role="region" aria-labelledby="results-table-caption">
+          <table class="responsive-table">
+            <caption id="results-table-caption" class="visually-hidden">Final auction results</caption>
+            <thead>
+              <tr>
+                <th>Player</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Franchise</th>
+                <th>Final bid</th>
+              </tr>
+            </thead>
+            <tbody id="resultsTable"></tbody>
+          </table>
+        </div>
+        <div class="actions">
+          <button type="button" class="green" id="exportExcelResultsBtn">Download All Excel (.xlsx)</button>
+          <button type="button" id="printResultsBtn">Print results</button>
+          <button type="button" class="secondary" id="exportCsvResultsBtn">Download CSV</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ACCOUNTS PANEL (ADMIN ONLY) -->
+    <section id="panel-accounts" role="tabpanel" aria-labelledby="tab-accounts" class="section admin-only" hidden>
+      <div class="box">
+        <div class="box-head">
+          <div class="row" style="align-items: center; gap: 10px">
+            <button type="button" class="secondary sm menu-back-btn" data-back-tab="live" aria-label="Back from Stream Viewers">← Back</button>
+            <h2>Stream Viewers &amp; Client Accounts</h2>
+          </div>
+          <span class="pill live-ok" id="acctLiveOnlineBadge">0 watching live</span>
+        </div>
+        <p class="muted" style="margin-top: 0">
+          Monitor connected client devices in real time and create read-only login accounts so audience members can watch the Stream View on their phones or screens.
+        </p>
+
+        <div class="grid control-only" style="margin-bottom: 16px">
+          <div class="card card-viewers">
+            <div class="stat">Clients watching stream</div>
+            <div class="num" id="acctSpectatorsOnline">0</div>
+          </div>
+          <div class="card">
+            <div class="stat">Total devices connected</div>
+            <div class="num" id="acctTotalConnected">0</div>
+          </div>
+          <div class="card">
+            <div class="stat">Client accounts created</div>
+            <div class="num" id="acctTotalAccounts">0</div>
+          </div>
+        </div>
+
+        <div class="stream-link-bar">
+          <div class="field" style="min-width: 240px">
+            <label for="streamLinkDisplay">Stream View link for clients</label>
+            <input id="streamLinkDisplay" type="text" readonly>
+          </div>
+          <button type="button" class="secondary" id="copyStreamViewBtn">Copy Stream Link</button>
+        </div>
+
+        <form id="createSpectatorForm" novalidate style="margin-top: 16px">
+          <div class="row">
+            <div class="field">
+              <label for="newSpectatorUsername">Client username <span aria-hidden="true">*</span></label>
+              <input id="newSpectatorUsername" name="username" required minlength="3" maxlength="40" placeholder="e.g. client1" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+            </div>
+            <div class="field">
+              <label for="newSpectatorPassword">Client password <span aria-hidden="true">*</span></label>
+              <input id="newSpectatorPassword" name="password" type="password" required minlength="4" maxlength="100" placeholder="Min 4 characters" autocomplete="new-password">
+            </div>
+            <button type="submit" id="createSpectatorSubmit">+ Create client account</button>
+          </div>
+        </form>
+        <div class="tablewrap" tabindex="0" role="region" aria-labelledby="accounts-table-caption" style="margin-top: 16px">
+          <table class="responsive-table">
+            <caption id="accounts-table-caption" class="visually-hidden">User accounts</caption>
+            <thead>
+              <tr>
+                <th>Username</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Created</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="accountsTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Accessible Live Announcements + Toast Notifications -->
+  <p class="visually-hidden">Screen reader status announcements</p>
+  <div id="liveAnnouncement" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+  <div id="liveWatchersWatermark" class="watchers-watermark admin-only" aria-live="polite" hidden>
+    <span class="watchers-dot" aria-hidden="true"></span>
+    <span id="liveWatchersNumber">0</span> Watching
+  </div>
+  <div id="toastRegion" class="toast-region" role="region" aria-label="Notifications"></div>
+
+  <!-- Confirmation Dialog -->
+  <dialog id="confirmDialog" aria-labelledby="confirmTitle">
+    <h1 id="confirmTitle" class="dialog-title">Confirm action</h1>
+    <p id="confirmMessage" class="muted"></p>
+    <form method="dialog" class="dialog-actions">
+      <button value="cancel" class="secondary" autofocus>Cancel</button>
+      <button value="confirm" id="confirmOkBtn" class="danger">Continue</button>
+    </form>
+  </dialog>
+
+  <!-- Edit Player Dialog -->
+  <dialog id="editPlayerDialog" aria-labelledby="editPlayerTitle" closedby="any">
+    <h1 id="editPlayerTitle" class="dialog-title">Edit player</h1>
+    <form id="editPlayerForm">
+      <input type="hidden" id="editPlayerId" name="id">
+      <div class="row">
+        <div class="field" style="max-width: 120px">
+          <label for="editPlayerNo">Player ID</label>
+          <input id="editPlayerNo" name="playerNo" type="text" placeholder="PPL001" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="editPlayerName">Player name <span aria-hidden="true">*</span></label>
+          <input id="editPlayerName" name="name" required maxlength="100" autofocus>
+        </div>
+        <div class="field">
+          <label for="editPlayerFatherName">Father name</label>
+          <input id="editPlayerFatherName" name="fatherName" maxlength="100">
+        </div>
+      </div>
+      <div class="row" style="margin-top: 10px">
+        <div class="field" style="max-width: 110px">
+          <label for="editPlayerAge">Age</label>
+          <input id="editPlayerAge" name="age" type="number" min="5" max="99">
+        </div>
+        <div class="field">
+          <label for="editPlayerRole">Role</label>
+          <select id="editPlayerRole" name="role">
+            <option value="Batter">Batter</option>
+            <option value="Bowler">Bowler</option>
+            <option value="All-rounder">All-rounder</option>
+            <option value="Wicketkeeper">Wicketkeeper</option>
+          </select>
+        </div>
+      </div>
+      <div class="row" style="margin-top: 10px">
+        <div class="field">
+          <label for="editPlayerBattingStyle">Batting style</label>
+          <select id="editPlayerBattingStyle" name="battingStyle">
+            <option value="">Select batting style</option>
+            <option value="Right-hand bat">Right-hand bat</option>
+            <option value="Left-hand bat">Left-hand bat</option>
+            <option value="Right-hand opener">Right-hand opener</option>
+            <option value="Left-hand opener">Left-hand opener</option>
+            <option value="Right-hand middle order">Right-hand middle order</option>
+            <option value="Left-hand middle order">Left-hand middle order</option>
+            <option value="Right-hand finisher">Right-hand finisher</option>
+            <option value="Left-hand finisher">Left-hand finisher</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="editPlayerBowlingStyle">Bowling style</label>
+          <select id="editPlayerBowlingStyle" name="bowlingStyle">
+            <option value="">Select bowling style</option>
+            <option value="None / Does not bowl">None / Does not bowl</option>
+            <option value="Right-arm fast">Right-arm fast</option>
+            <option value="Left-arm fast">Left-arm fast</option>
+            <option value="Right-arm medium">Right-arm medium</option>
+            <option value="Left-arm medium">Left-arm medium</option>
+            <option value="Right-arm off-break">Right-arm off-break</option>
+            <option value="Right-arm leg-break">Right-arm leg-break</option>
+            <option value="Left-arm orthodox">Left-arm orthodox</option>
+            <option value="Left-arm unorthodox">Left-arm unorthodox</option>
+          </select>
+        </div>
+      </div>
+      <div class="field" style="margin-top: 10px">
+        <label for="editPlayerBase">Base price (₹)</label>
+        <div class="price-stepper">
+          <button type="button" class="secondary stepper-btn" data-step-target="editPlayerBase" data-step="-100" aria-label="Decrease base price by 100">−</button>
+          <input id="editPlayerBase" name="base" type="number" min="0" step="100" required>
+          <button type="button" class="secondary stepper-btn" data-step-target="editPlayerBase" data-step="100" aria-label="Increase base price by 100">+</button>
+        </div>
+      </div>
+      <div class="field" style="margin-top: 10px">
+        <label for="editPlayerPhoto">Replace photo (optional)</label>
+        <input id="editPlayerPhoto" name="photo" type="file" accept="image/jpeg,image/png,image/webp">
+      </div>
+      <label class="checkbox-inline" style="margin-top: 10px">
+        <input type="checkbox" id="editPlayerRemovePhoto" name="removePhoto">
+        <span>Remove existing photo</span>
+      </label>
+      <p id="editPlayerError" class="error-text" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary" id="editPlayerCancelBtn">Cancel</button>
+        <button type="submit" id="editPlayerSaveBtn">Save changes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Edit Franchise Dialog -->
+  <dialog id="editTeamDialog" aria-labelledby="editTeamTitle" closedby="any">
+    <h1 id="editTeamTitle" class="dialog-title">Edit franchise</h1>
+    <form id="editTeamForm">
+      <input type="hidden" id="editTeamId" name="id">
+      <div class="field">
+        <label for="editTeamName">Franchise name <span aria-hidden="true">*</span></label>
+        <input id="editTeamName" name="name" required maxlength="80" autofocus>
+      </div>
+      <div class="field" style="margin-top: 10px">
+        <label for="editTeamPurse">Total purse (₹)</label>
+        <input id="editTeamPurse" name="purse" type="number" min="1" step="100" required>
+      </div>
+      <p id="editTeamError" class="error-text" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary" id="editTeamCancelBtn">Cancel</button>
+        <button type="submit" id="editTeamSaveBtn">Save changes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Import Players from Excel Dialog -->
+  <dialog id="importExcelDialog" aria-labelledby="importExcelTitle" closedby="any">
+    <h1 id="importExcelTitle" class="dialog-title">Upload Players from Excel</h1>
+    <p class="muted" style="margin-top: 0">
+      Upload an <strong>.xlsx</strong>, <strong>.xls</strong>, or <strong>.csv</strong> file to add all players at once. Image URLs in the <strong>Photos</strong> column (including Google Drive links) are automatically downloaded as player profile photos.
+    </p>
+    <p class="muted" style="font-size: 12px">
+      Columns: <code>Player ID</code> (optional, auto <code>PPL001</code>...), <code>Player Name</code>, <code>Father Name</code>, <code>Age</code>, <code>Role</code>, <code>Batting Style</code>, <code>Bowling Style</code>, <code>Base Price</code>, <code>Photos</code>
+    </p>
+    <div style="margin-bottom: 12px">
+      <button type="button" class="secondary sm" id="downloadTemplateBtn">Download Sample Excel (.xlsx)</button>
+    </div>
+    <form id="importExcelForm">
+      <div class="field">
+        <label for="excelFileInput">Choose Excel or CSV file <span aria-hidden="true">*</span></label>
+        <input id="excelFileInput" name="excelFile" type="file" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" required autofocus>
+      </div>
+      <p id="importExcelError" class="error-text" role="alert" hidden></p>
+      <div id="importExcelResult" class="import-result" hidden></div>
+      <div class="dialog-actions">
+        <button type="button" class="secondary" id="importExcelCancelBtn">Close</button>
+        <button type="submit" id="importExcelSubmitBtn">Import Players</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

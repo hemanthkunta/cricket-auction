@@ -1,0 +1,17 @@
+{
+  "name": "ppl-season-2-auction",
+  "version": "1.0.0",
+  "description": "Full-stack real-time Player Auction Control Room for PPL Season 2",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "ws": "^8.18.1",
+    "xlsx": "^0.18.5"
+  }
+}
