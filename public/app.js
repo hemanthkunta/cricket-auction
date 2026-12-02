@@ -2871,6 +2871,13 @@ function initKeyboardArrowNavigation() {
   wirePopupMenuArrows('settingsMenu', 'settingsBtn');
   wirePopupMenuArrows('resultsMenu', 'resultsMenuBtn');
 
+  document.getElementById('contactUsBtn')?.addEventListener('click', () => {
+    document.getElementById('contactUsDialog')?.showModal();
+  });
+  document.getElementById('contactUsCloseBtn')?.addEventListener('click', () => {
+    document.getElementById('contactUsDialog')?.close();
+  });
+
   document.addEventListener('keydown', (e) => {
     if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
     const target = e.target;

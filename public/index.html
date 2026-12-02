@@ -603,6 +603,19 @@
     </section>
   </main>
 
+  <footer class="site-footer" id="siteFooter">
+    <div class="site-footer-inner">
+      <div class="site-footer-credits">
+        <span>Produced by <strong>Narsanolla Venu</strong></span>
+        <span aria-hidden="true" class="footer-sep">•</span>
+        <span>&copy; 2026 PPL Season 2 Auction. All rights reserved.</span>
+      </div>
+      <div class="site-footer-actions">
+        <button type="button" class="secondary sm footer-contact-btn" id="contactUsBtn">Contact Us</button>
+      </div>
+    </div>
+  </footer>
+
   <!-- Accessible Live Announcements + Toast Notifications -->
   <p class="visually-hidden">Screen reader status announcements</p>
   <div id="liveAnnouncement" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
@@ -797,6 +810,36 @@
         <button type="submit" id="importPhotosZipSubmitBtn">Match &amp; Upload Photos</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Contact Us & Developer Credits Dialog -->
+  <dialog id="contactUsDialog" aria-labelledby="contactUsTitle" closedby="any">
+    <h1 id="contactUsTitle" class="dialog-title">Contact Us &amp; Credits</h1>
+    <p class="muted" style="margin-top: 0">
+      Produced by <strong style="color: var(--gold)">Narsanolla Venu</strong> &bull; &copy; 2026 PPL Season 2 Auction. All rights reserved.
+    </p>
+    <div class="contact-dev-heading">Developed by</div>
+    <div class="contact-dev-list">
+      <div class="contact-dev-card">
+        <div class="contact-dev-name">K. Hemanth</div>
+        <div class="contact-dev-links">
+          <a href="tel:+919392339856">+91 9392339856</a>
+          <span aria-hidden="true">•</span>
+          <a href="mailto:hemanthkuntanani999@gmail.com">hemanthkuntanani999@gmail.com</a>
+        </div>
+      </div>
+      <div class="contact-dev-card">
+        <div class="contact-dev-name">V. Sai Panindra</div>
+        <div class="contact-dev-links">
+          <a href="tel:+916303480824">+91 6303480824</a>
+          <span aria-hidden="true">•</span>
+          <a href="mailto:saipanindra1234@gmail.com">saipanindra1234@gmail.com</a>
+        </div>
+      </div>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" id="contactUsCloseBtn" autofocus>Close</button>
+    </div>
   </dialog>
 
   <script type="module" src="/app.js"></script>

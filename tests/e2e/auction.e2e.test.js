@@ -219,6 +219,21 @@ describe('Phase 4 Playwright Browser End-to-End Auction Suite', () => {
       await adminPage.click('#logoutBtn');
       await adminPage.waitForSelector('#loginScreen:not([hidden])');
 
+      // 11. Footer credits & Contact Us modal verification
+      const footerText = await adminPage.textContent('#siteFooter');
+      assert.match(footerText, /Produced by\s+Narsanolla Venu/i);
+      assert.match(footerText, /All rights reserved/i);
+      await adminPage.click('#contactUsBtn');
+      await adminPage.waitForSelector('#contactUsDialog[open]');
+      const contactText = await adminPage.textContent('#contactUsDialog');
+      assert.match(contactText, /K\. Hemanth/);
+      assert.match(contactText, /\+91\s*9392339856/);
+      assert.match(contactText, /hemanthkuntanani999@gmail\.com/);
+      assert.match(contactText, /V\. Sai Panindra/);
+      assert.match(contactText, /\+91\s*6303480824/);
+      assert.match(contactText, /saipanindra1234@gmail\.com/);
+      await adminPage.click('#contactUsCloseBtn');
+
       assert.deepEqual(badHttpResponses, [], `Unexpected 404/5xx responses: ${badHttpResponses.join('; ')}`);
       assert.deepEqual(consoleErrors, [], `Unexpected console errors: ${consoleErrors.join('; ')}`);
       assert.deepEqual(pageErrors, [], `Unexpected page errors: ${pageErrors.join('; ')}`);

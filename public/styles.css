@@ -508,7 +508,7 @@ button.kb-active {
 .login-screen {
   position: relative;
   z-index: 1;
-  min-height: calc(100dvh - 90px);
+  min-height: calc(100dvh - 155px);
   display: grid;
   place-items: center;
   padding: 24px 4%;
@@ -2279,7 +2279,8 @@ tbody tr.is-selected {
   .settings-trigger,
   .settings-menu,
   .watchers-watermark,
-  .toast-region {
+  .toast-region,
+  .footer-contact-btn {
     display: none !important;
   }
   .box {
@@ -2325,4 +2326,88 @@ tbody tr.is-selected {
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.site-footer {
+  position: relative;
+  z-index: 1;
+  margin-top: 24px;
+  padding: 14px 4%;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(8, 13, 24, 0.62);
+  backdrop-filter: blur(12px);
+}
+
+.site-footer-inner {
+  max-width: 1440px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+}
+
+.site-footer-credits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.site-footer-credits strong {
+  color: var(--gold);
+}
+
+.footer-sep {
+  opacity: 0.5;
+}
+
+.contact-dev-heading {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+.contact-dev-list {
+  display: grid;
+  gap: 10px;
+}
+
+.contact-dev-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.contact-dev-name {
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--gold);
+  margin-bottom: 4px;
+}
+
+.contact-dev-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.contact-dev-links a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: rgba(231, 184, 75, 0.55);
+  word-break: break-word;
+}
+
+.contact-dev-links a:hover {
+  color: var(--gold);
 }
