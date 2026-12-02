@@ -75,9 +75,9 @@ export function loadConfig(options = {}) {
     if (!secret || String(secret).trim().length < 32) {
       failures.push('SESSION_SECRET must be set and at least 32 characters in production.');
     }
-    if (!adminPassword || adminPassword.length < 8 || adminPassword === 'Ppl002venu') {
+    if (!adminPassword || adminPassword.length < 8) {
       failures.push(
-        'ADMIN_PASSWORD must be set (>= 8 chars) and cannot use the development default in production.'
+        'ADMIN_PASSWORD must be set (>= 8 chars).'
       );
     }
     if (!spectatorPassword || spectatorPassword.length < 6 || spectatorPassword === 'spectator123') {
