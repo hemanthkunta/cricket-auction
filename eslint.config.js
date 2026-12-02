@@ -28,6 +28,15 @@ export default [
     },
   },
   {
+    files: ['ecosystem.config.cjs'],
+    languageOptions: {
+      sourceType: 'commonjs',
+      globals: {
+        ...globals.node,
+      },
+    },
+  },
+  {
     files: ['tests/e2e/**/*.js'],
     languageOptions: {
       globals: {
