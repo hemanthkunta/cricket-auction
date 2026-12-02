@@ -445,6 +445,8 @@ function renderHeaderAuth() {
   document.getElementById('exportCsvHeaderBtn').hidden = !isAdmin;
   const backupBtn = document.getElementById('downloadBackupBtn');
   if (backupBtn) backupBtn.hidden = !isAdmin;
+  const restoreBtn = document.getElementById('restoreBackupBtn');
+  if (restoreBtn) restoreBtn.hidden = !isAdmin;
   document.getElementById('resetAllBtn').hidden = !isAdmin;
   document.getElementById('logoutBtn').hidden = !isAuthed;
   const watermark = document.getElementById('liveWatchersWatermark');
