@@ -90,6 +90,11 @@ export function loadConfig(options = {}) {
     }
   }
 
+  const journalRaw = String(options.sqliteJournalMode || env.SQLITE_JOURNAL_MODE || 'WAL')
+    .trim()
+    .toUpperCase();
+  const sqliteJournalMode = ['WAL', 'DELETE', 'TRUNCATE'].includes(journalRaw) ? journalRaw : 'WAL';
+
   return {
     nodeEnv,
     isProduction,
@@ -100,6 +105,7 @@ export function loadConfig(options = {}) {
     uploadsDir,
     backupsDir,
     backupIntervalMs,
+    sqliteJournalMode,
     secret,
     seedUsers: {
       adminUsername,

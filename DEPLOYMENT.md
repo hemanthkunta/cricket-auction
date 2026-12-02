@@ -139,6 +139,35 @@ pm2 startup
 
 ---
 
+## 5. Option D — Azure App Service (Linux, Managed HTTPS & WebSockets)
+
+Because Azure App Service mounts `/home` over Azure Files (SMB), set `SQLITE_JOURNAL_MODE=DELETE` so SQLite runs reliably without WAL shared-memory locking issues across restarts and deploys.
+
+```bash
+az group create -n ppl-auction-rg -l centralindia
+az appservice plan create -n ppl-auction-plan -g ppl-auction-rg --sku B1 --is-linux
+az webapp create -n ppl-season2-auction -g ppl-auction-rg -p ppl-auction-plan --runtime "NODE:24-lts"
+az webapp config set -n ppl-season2-auction -g ppl-auction-rg --web-sockets-enabled true --always-on true --startup-file "node server.js"
+az webapp config appsettings set -n ppl-season2-auction -g ppl-auction-rg --settings \
+  NODE_ENV=production \
+  TRUST_PROXY=1 \
+  DATA_DIR=/home/data \
+  SQLITE_JOURNAL_MODE=DELETE \
+  ALLOWED_ORIGINS="https://ppl-season2-auction.azurewebsites.net" \
+  SCM_DO_BUILD_DURING_DEPLOYMENT=true \
+  SESSION_SECRET="<32+ char secret>" \
+  ADMIN_PASSWORD="<strong admin password>" \
+  SPECTATOR_PASSWORD="<strong spectator password>"
+```
+
+Deploy directly from a clean zip archive or GitHub:
+```bash
+git archive --format=zip -o /tmp/ppl-deploy.zip HEAD
+az webapp deploy -n ppl-season2-auction -g ppl-auction-rg --src-path /tmp/ppl-deploy.zip --type zip
+```
+
+---
+
 ## 5. Database Backups & Restore Procedure
 
 ### Automatic & Manual Backups

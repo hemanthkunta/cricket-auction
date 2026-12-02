@@ -57,7 +57,9 @@ export function createAppServer(options = {}) {
   const dbPath = config.dbPath;
   const backupsDir = config.backupsDir;
 
-  const db = new AuctionDatabase(dbPath, config.seedUsers);
+  const db = new AuctionDatabase(dbPath, config.seedUsers, {
+    journalMode: config.sqliteJournalMode,
+  });
   const auth = createAuth({
     db,
     secret: config.secret,

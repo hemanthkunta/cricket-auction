@@ -78,8 +78,9 @@ export class AuctionDatabase {
   /**
    * @param {string} dbPath
    * @param {{ adminUsername?: string, adminPassword?: string, spectatorUsername?: string, spectatorPassword?: string }} [seedUsers]
+   * @param {{ journalMode?: 'WAL'|'DELETE'|'TRUNCATE' }} [dbOptions]
    */
-  constructor(dbPath, seedUsers = {}) {
+  constructor(dbPath, seedUsers = {}, dbOptions = {}) {
     if (dbPath !== ':memory:') {
       fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     }
@@ -87,9 +88,13 @@ export class AuctionDatabase {
     this.instanceId = randomUUID();
     this.stateVersion = 1;
     this.db = new DatabaseSync(dbPath);
+    const mode = ['WAL', 'DELETE', 'TRUNCATE'].includes(String(dbOptions.journalMode || '').toUpperCase())
+      ? String(dbOptions.journalMode).toUpperCase()
+      : 'WAL';
+    const syncMode = mode === 'WAL' ? 'NORMAL' : 'FULL';
     this.db.exec(`
-      PRAGMA journal_mode = WAL;
-      PRAGMA synchronous = NORMAL;
+      PRAGMA journal_mode = ${mode};
+      PRAGMA synchronous = ${syncMode};
       PRAGMA busy_timeout = 5000;
       PRAGMA foreign_keys = ON;
     `);
