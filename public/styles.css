@@ -2377,6 +2377,27 @@ tbody tr.is-selected {
   opacity: 0.5;
 }
 
+.footer-phone {
+  color: var(--gold);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 13px;
+  margin-left: 6px;
+  transition: opacity 0.2s ease;
+}
+.footer-phone:hover {
+  opacity: 0.7;
+  text-decoration: underline;
+}
+
+@media (max-width: 520px) {
+  .footer-phone {
+    display: inline-block;
+    margin-left: 0;
+    margin-top: 4px;
+  }
+}
+
 .contact-dev-heading {
   font-size: 12px;
   font-weight: 700;
