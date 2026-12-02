@@ -184,20 +184,20 @@ function playLoginErrorSound() {
     const ctx = ensureAudioContext();
     if (!ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime;
-    const notes = [230, 165];
+    // Gentle descending major third (C5 -> A4) - soft "wrong" tone
+    const notes = [523.25, 440];
     notes.forEach((freq, idx) => {
-      const t = now + idx * 0.11;
+      const t = now + idx * 0.12;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'sawtooth';
+      osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, t);
-      osc.frequency.exponentialRampToValueAtTime(freq * 0.82, t + 0.11);
       gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.11, t + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      gain.gain.linearRampToValueAtTime(0.06, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
       osc.connect(gain).connect(ctx.destination);
       osc.start(t);
-      osc.stop(t + 0.17);
+      osc.stop(t + 0.4);
     });
   } catch {
     // Ignore audio synthesis errors on unsupported browsers
