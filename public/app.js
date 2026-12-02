@@ -28,6 +28,10 @@ let wsReconnectTimer = null;
 let liveSyncTimer = null;
 let isSyncInFlight = false;
 let lastStateFingerprint = '';
+let lastServerInstanceId = '';
+let lastAppliedStateVersion = 0;
+let lastWsStateAt = 0;
+let syncDebounceTimer = null;
 let reconnectDelayMs = 1000;
 let spectatorMode = new URLSearchParams(window.location.search).get('view') === 'spectator';
 let resultsStatusFilter = 'all';
@@ -364,6 +368,24 @@ function appendRoleQuery(url) {
   return `${url}${sep}role=${encodeURIComponent(role)}`;
 }
 
+function shouldAcceptState(nextState) {
+  if (!nextState || typeof nextState !== 'object') return false;
+  const nextInstance = String(nextState.serverInstanceId || '');
+  const nextVersion = Number(nextState.stateVersion || 0);
+  if (
+    lastServerInstanceId &&
+    nextInstance &&
+    nextInstance === lastServerInstanceId &&
+    nextVersion > 0 &&
+    nextVersion < lastAppliedStateVersion
+  ) {
+    return false;
+  }
+  if (nextInstance) lastServerInstanceId = nextInstance;
+  if (nextVersion > 0) lastAppliedStateVersion = nextVersion;
+  return true;
+}
+
 async function api(url, options = {}) {
   const role = getActiveRoleHint();
   const res = await fetch(url, {
@@ -392,7 +414,7 @@ async function api(url, options = {}) {
     }
     throw new Error(body.error || `Request failed (${res.status})`);
   }
-  if (body.state) {
+  if (body.state && shouldAcceptState(body.state)) {
     state = body.state;
     render();
   }
@@ -1247,9 +1269,12 @@ function connectWebSocket() {
     try {
       const msg = JSON.parse(event.data);
       if (msg.type === 'state' && msg.data) {
-        state = msg.data;
+        lastWsStateAt = Date.now();
         updatePresence(msg.presence, msg.connectedClients);
-        render();
+        if (shouldAcceptState(msg.data)) {
+          state = msg.data;
+          render();
+        }
         renderSyncStatus('connected', connectedClients);
         if (msg.event?.summary) {
           announce(msg.event.summary);
@@ -1322,7 +1347,7 @@ async function syncLiveState() {
     if (ws && ws.readyState === WebSocket.OPEN) {
       renderSyncStatus('connected', connectedClients);
     }
-    if (nextFp !== prevFp) {
+    if (nextFp !== prevFp && shouldAcceptState(latest)) {
       state = latest;
       render();
     }
@@ -1333,16 +1358,29 @@ async function syncLiveState() {
   }
 }
 
+function scheduleSyncLiveState(delayMs = 180) {
+  if (!authStatus.authenticated) return;
+  clearTimeout(syncDebounceTimer);
+  syncDebounceTimer = setTimeout(() => {
+    syncDebounceTimer = null;
+    syncLiveState();
+  }, delayMs);
+}
+
 function startLiveSyncLoop() {
   stopLiveSyncLoop();
   liveSyncTimer = setInterval(() => {
-    if (authStatus.authenticated && document.visibilityState === 'visible') {
-      syncLiveState();
-    }
+    if (!authStatus.authenticated || document.visibilityState !== 'visible') return;
+    const wsHealthy = ws && ws.readyState === WebSocket.OPEN;
+    // Skip redundant HTTP polling while WebSocket just synced recently; keep a 10s safety fallback.
+    if (wsHealthy && Date.now() - lastWsStateAt < 10000) return;
+    scheduleSyncLiveState(0);
   }, 2500);
 }
 
 function stopLiveSyncLoop() {
+  clearTimeout(syncDebounceTimer);
+  syncDebounceTimer = null;
   if (liveSyncTimer) {
     clearInterval(liveSyncTimer);
     liveSyncTimer = null;
@@ -1351,16 +1389,16 @@ function stopLiveSyncLoop() {
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && authStatus.authenticated) {
-    syncLiveState();
+    scheduleSyncLiveState(150);
   }
 });
 
 window.addEventListener('focus', () => {
-  if (authStatus.authenticated) syncLiveState();
+  if (authStatus.authenticated) scheduleSyncLiveState(150);
 });
 
 window.addEventListener('online', () => {
-  if (authStatus.authenticated) syncLiveState();
+  if (authStatus.authenticated) scheduleSyncLiveState(100);
 });
 
 // Settings Menu & Background Floating Lights

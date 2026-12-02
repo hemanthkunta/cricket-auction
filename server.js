@@ -406,7 +406,7 @@ export function createAppServer(options = {}) {
       }
       const base64 = rawData.replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
       const buffer = Buffer.from(base64, 'base64');
-      const rows = parseExcelPlayers(buffer);
+      const rows = parseExcelPlayers(buffer, String(req.body?.fileName || ''));
 
       const warnings = [];
       const photoWarnings = [];
@@ -443,30 +443,27 @@ export function createAppServer(options = {}) {
         })
       );
 
-      let importedCount = 0;
-      let photosSaved = 0;
-      for (let i = 0; i < rows.length; i += 1) {
-        const row = rows[i];
-        const photoUrl = downloadedPhotos[i];
-        try {
-          db.addPlayer({
-            playerNo: row.playerNo,
-            name: row.name,
-            fatherName: row.fatherName,
-            age: row.age,
-            role: row.role,
-            battingStyle: row.battingStyle,
-            bowlingStyle: row.bowlingStyle,
-            base: row.base,
-            photoUrl,
-          });
-          importedCount += 1;
-          if (photoUrl) photosSaved += 1;
-        } catch (err) {
-          if (photoUrl) deleteUploadFile(uploadsDir, photoUrl);
-          const label = row.rowLabel || `Row ${row.rowNumber}`;
-          errors.push(`${label}${row.name ? ` (${row.name})` : ''}: ${err.message}`);
-        }
+      const bulkResult = db.addPlayersBulk(
+        rows.map((row, idx) => ({
+          index: idx,
+          rowLabel: row.rowLabel || `Row ${row.rowNumber}`,
+          playerNo: row.playerNo,
+          name: row.name,
+          fatherName: row.fatherName,
+          age: row.age,
+          role: row.role,
+          battingStyle: row.battingStyle,
+          bowlingStyle: row.bowlingStyle,
+          base: row.base,
+          photoUrl: downloadedPhotos[idx],
+        }))
+      );
+
+      const importedCount = bulkResult.importedCount;
+      const photosSaved = bulkResult.inserted.filter((r) => Boolean(r.photoUrl)).length;
+      for (const fail of bulkResult.errors) {
+        if (fail.photoUrl) deleteUploadFile(uploadsDir, fail.photoUrl);
+        errors.push(`${fail.rowLabel}${fail.name ? ` (${fail.name})` : ''}: ${fail.message}`);
       }
 
       if (importedCount > 0) {

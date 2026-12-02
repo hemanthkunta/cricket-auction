@@ -36,6 +36,27 @@ export const DEFAULT_TEAMS = [
   'PPL Challengers',
 ];
 
+export const MAX_MONEY = 1_000_000_000;
+
+function parseWholeNumber(value, { label, min = 0, max = MAX_MONEY }) {
+  if (value === '' || value === null || value === undefined || typeof value === 'boolean') {
+    throw new DomainError(`Enter a valid ${label.toLowerCase()}.`);
+  }
+  const n = typeof value === 'number' ? value : Number(String(value).trim());
+  if (!Number.isSafeInteger(n) || n < min || n > max) {
+    if (!Number.isFinite(n) || !Number.isInteger(n)) {
+      throw new DomainError(`${label} must be a whole number (decimals are not allowed).`);
+    }
+    if (n < min) {
+      throw new DomainError(`${label} must be at least ${min.toLocaleString('en-IN')}.`);
+    }
+    throw new DomainError(
+      `${label} exceeds maximum allowed limit (${max.toLocaleString('en-IN')}).`
+    );
+  }
+  return n;
+}
+
 export function formatPlayerCode(playerNo) {
   return playerNo ? `PPL${String(playerNo).padStart(3, '0')}` : '';
 }
@@ -63,9 +84,13 @@ export class AuctionDatabase {
       fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     }
     this.seedUsers = seedUsers;
+    this.instanceId = randomUUID();
+    this.stateVersion = 1;
     this.db = new DatabaseSync(dbPath);
     this.db.exec(`
       PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = NORMAL;
+      PRAGMA busy_timeout = 5000;
       PRAGMA foreign_keys = ON;
     `);
     this.#initSchema();
@@ -81,6 +106,7 @@ export class AuctionDatabase {
     try {
       const result = fn();
       this.db.exec('COMMIT');
+      this.stateVersion += 1;
       return result;
     } catch (err) {
       try {
@@ -509,18 +535,17 @@ export class AuctionDatabase {
         unsold: unsoldPlayers.length,
         totalSpent,
       },
+      serverInstanceId: this.instanceId,
+      stateVersion: this.stateVersion,
       updatedAt: auction?.updatedAt || new Date().toISOString(),
     };
   }
 
   addTeam({ name, purse }) {
     const cleanName = String(name || '').trim();
-    const numPurse = Math.trunc(Number(purse));
+    const numPurse = parseWholeNumber(purse, { label: 'Starting purse', min: 1 });
     if (!cleanName) throw new DomainError('Enter a franchise name.');
     if (cleanName.length > 80) throw new DomainError('Franchise name is too long (max 80 chars).');
-    if (!Number.isFinite(numPurse) || numPurse <= 0) {
-      throw new DomainError('Enter a valid starting purse greater than 0.');
-    }
 
     return this.#tx(() => {
       const existing = this.db.prepare('SELECT id FROM teams WHERE name = ?').get(cleanName);
@@ -538,12 +563,9 @@ export class AuctionDatabase {
 
   updateTeam(id, { name, purse }) {
     const cleanName = String(name || '').trim();
-    const numPurse = Math.trunc(Number(purse));
+    const numPurse = parseWholeNumber(purse, { label: 'Starting purse', min: 1 });
     if (!cleanName) throw new DomainError('Enter a franchise name.');
     if (cleanName.length > 80) throw new DomainError('Franchise name is too long (max 80 chars).');
-    if (!Number.isFinite(numPurse) || numPurse <= 0) {
-      throw new DomainError('Enter a valid starting purse greater than 0.');
-    }
 
     return this.#tx(() => {
       const team = this.db.prepare('SELECT id, spent FROM teams WHERE id = ?').get(id);
@@ -609,7 +631,7 @@ export class AuctionDatabase {
     const cleanFatherName = String(fatherName || '').trim();
     const cleanBattingStyle = String(battingStyle || '').trim();
     const cleanBowlingStyle = String(bowlingStyle || '').trim();
-    const numBase = Math.trunc(Number(base));
+    const numBase = parseWholeNumber(base, { label: 'Base price', min: 0 });
 
     let parsedPlayerNo = null;
     if (playerNo !== '' && playerNo !== null && playerNo !== undefined) {
@@ -642,9 +664,6 @@ export class AuctionDatabase {
     }
     if (!ALLOWED_BOWLING_STYLES.includes(cleanBowlingStyle)) {
       throw new DomainError('Select a valid bowling style.');
-    }
-    if (!Number.isFinite(numBase) || numBase < 0) {
-      throw new DomainError('Enter a valid base price (0 or more).');
     }
 
     return {
@@ -715,6 +734,70 @@ export class AuctionDatabase {
     });
   }
 
+  addPlayersBulk(items) {
+    const rows = Array.isArray(items) ? items : [];
+    const errors = [];
+    const inserted = [];
+
+    this.#tx(() => {
+      let nextNo =
+        (this.db.prepare('SELECT COALESCE(MAX(player_no), 0) AS nextNo FROM players').get()
+          ?.nextNo || 0) + 1;
+      const usedNos = new Set(
+        this.db
+          .prepare('SELECT player_no FROM players WHERE player_no IS NOT NULL')
+          .all()
+          .map((r) => Number(r.player_no))
+      );
+
+      const insertStmt = this.db.prepare(
+        `INSERT INTO players (id, player_no, name, father_name, age, role, batting_style, bowling_style, base, photo_url, status, final_bid)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', 0)`
+      );
+
+      for (const item of rows) {
+        try {
+          const normalized = this.#normalizePlayerInput(item);
+          let assignedNo = normalized.parsedPlayerNo;
+          if (assignedNo === null) {
+            while (usedNos.has(nextNo)) nextNo += 1;
+            assignedNo = nextNo;
+            nextNo += 1;
+          } else if (usedNos.has(assignedNo)) {
+            throw new DomainError(`Player ID ${formatPlayerCode(assignedNo)} is already assigned.`, 409);
+          }
+
+          usedNos.add(assignedNo);
+          const id = randomUUID();
+          const photoUrl = String(item.photoUrl || '');
+          insertStmt.run(
+            id,
+            assignedNo,
+            normalized.cleanName,
+            normalized.cleanFatherName,
+            normalized.parsedAge,
+            normalized.role,
+            normalized.cleanBattingStyle,
+            normalized.cleanBowlingStyle,
+            normalized.numBase,
+            photoUrl
+          );
+          inserted.push({ index: item.index, id, playerNo: assignedNo, photoUrl });
+        } catch (err) {
+          errors.push({
+            index: item.index,
+            rowLabel: item.rowLabel || '',
+            name: item.name || '',
+            photoUrl: item.photoUrl || '',
+            message: err.message,
+          });
+        }
+      }
+    });
+
+    return { importedCount: inserted.length, inserted, errors };
+  }
+
   updatePlayer(id, input) {
     const {
       parsedPlayerNo,
@@ -746,6 +829,19 @@ export class AuctionDatabase {
       }
 
       const nextPhoto = photoUrl !== undefined ? photoUrl : existing.photo_url;
+      const auctionPre = this.db.prepare('SELECT * FROM auction_state WHERE id = 1').get();
+      if (
+        auctionPre?.current_player_id === id &&
+        auctionPre.current_team_id &&
+        existing.status === 'Pending' &&
+        numBase > auctionPre.current_bid
+      ) {
+        throw new DomainError(
+          'Cannot raise base price above the active live bid. Reset bids first.',
+          409
+        );
+      }
+
       this.db
         .prepare(
           `UPDATE players
@@ -949,9 +1045,9 @@ export class AuctionDatabase {
     });
   }
 
-  placeBid({ teamId, increment = 0, atBase = false }) {
+  placeBid({ teamId, increment = 0, atBase = false, amount = undefined }) {
     const cleanTeamId = String(teamId || '').trim();
-    const numInc = Math.trunc(Number(increment));
+    if (!cleanTeamId) throw new DomainError('Add or select a valid franchise first.');
 
     return this.#tx(() => {
       const auction = this.db.prepare('SELECT * FROM auction_state WHERE id = 1').get();
@@ -975,11 +1071,29 @@ export class AuctionDatabase {
           throw new DomainError('Opening bid has already been placed for this player.');
         }
         nextBid = player.base;
-      } else {
-        if (!Number.isFinite(numInc) || numInc <= 0) {
-          throw new DomainError('Bid increment must be greater than 0.');
+      } else if (amount !== undefined && amount !== null && amount !== '') {
+        nextBid = parseWholeNumber(amount, { label: 'Bid amount', min: 0 });
+        if (nextBid < player.base) {
+          throw new DomainError(
+            `Bid amount cannot be below the player base price (₹${player.base.toLocaleString('en-IN')}).`
+          );
         }
+        if (auction.current_team_id && nextBid <= auction.current_bid) {
+          throw new DomainError(
+            `Bid amount must exceed the current bid (₹${auction.current_bid.toLocaleString('en-IN')}).`
+          );
+        }
+      } else {
+        const numInc = parseWholeNumber(increment, { label: 'Bid increment', min: 1 });
         nextBid = auction.current_bid + numInc;
+        if (nextBid > MAX_MONEY) {
+          throw new DomainError(
+            `Bid exceeds maximum allowed limit (₹${MAX_MONEY.toLocaleString('en-IN')}).`
+          );
+        }
+        if (nextBid < player.base) {
+          throw new DomainError('Bid amount cannot be below player base price.');
+        }
       }
 
       const remaining = team.purse - team.spent;
@@ -1281,6 +1395,10 @@ export class AuctionDatabase {
         }
       }
 
+      this.db
+        .prepare("DELETE FROM bid_history WHERE player_id IN (SELECT id FROM players WHERE status = 'Unsold')")
+        .run();
+
       const result = this.db
         .prepare(
           "UPDATE players SET status = 'Pending', team_id = NULL, final_bid = 0, sold_at = NULL WHERE status = 'Unsold'"
@@ -1387,7 +1505,13 @@ export class AuctionDatabase {
       )
       .all();
 
-    const csvCell = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const csvCell = (val) => {
+      let s = String(val ?? '');
+      if (/^[=+\-@\t\r]/.test(s)) {
+        s = `'${s}`;
+      }
+      return `"${s.replace(/"/g, '""')}"`;
+    };
     const header = [
       'Player ID',
       'Player',

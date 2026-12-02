@@ -4,7 +4,42 @@ import {
   ALLOWED_BOWLING_STYLES,
   ALLOWED_ROLES,
   DomainError,
+  MAX_MONEY,
 } from './db.js';
+
+const MAX_IMPORT_ROWS = 15000;
+const EXCEL_ERROR_TOKENS = new Set([
+  '#NULL!',
+  '#DIV/0!',
+  '#VALUE!',
+  '#REF!',
+  '#NAME?',
+  '#NUM!',
+  '#N/A',
+  '#GETTING_DATA',
+]);
+
+function isExcelErrorValue(val) {
+  return EXCEL_ERROR_TOKENS.has(String(val ?? '').trim().toUpperCase());
+}
+
+function cleanCellValue(val) {
+  if (val === null || val === undefined) return '';
+  if (isExcelErrorValue(val)) return '';
+  return val;
+}
+
+function isDisallowedBinaryPayload(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 4) return false;
+  // Reject PDF, PNG, JPEG, GIF, ELF, PE/EXE payloads disguised as CSV/XLSX
+  if (buf.subarray(0, 5).toString('ascii') === '%PDF-') return true;
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
+  if (buf.subarray(0, 4).toString('ascii') === 'GIF8') return true;
+  if (buf[0] === 0x7f && buf[1] === 0x45 && buf[2] === 0x4c && buf[3] === 0x46) return true;
+  if (buf[0] === 0x4d && buf[1] === 0x5a) return true;
+  return false;
+}
 
 function normalizeHeaderKey(key) {
   return String(key || '')
@@ -152,27 +187,31 @@ function normalizeBowlingStyle(rawStyle) {
 }
 
 function normalizeBasePrice(rawBase) {
-  const cleaned = String(rawBase ?? '')
+  const cleaned = String(cleanCellValue(rawBase))
     .replace(/[₹,\s]/g, '')
     .replace(/^rs\.?/i, '');
-  if (!cleaned) return 300;
+  if (!cleaned || cleaned.startsWith('=')) return 300;
   const n = Math.trunc(Number(cleaned));
-  if (!Number.isFinite(n) || n < 0) return 300;
+  if (!Number.isSafeInteger(n) || n < 0 || n > MAX_MONEY) return 300;
   return n;
 }
 
 function normalizeAge(rawAge) {
-  const s = String(rawAge ?? '').trim();
-  if (!s) return '';
-  const match = s.match(/\d+/);
+  const s = String(cleanCellValue(rawAge)).trim();
+  if (!s || s.startsWith('-')) return '';
+  const directNum = Number(s);
+  if (Number.isFinite(directNum)) {
+    return Number.isInteger(directNum) && directNum >= 5 && directNum <= 99 ? directNum : '';
+  }
+  const match = s.match(/(?<![-\d.])(\d{1,3})(?!\d)/);
   if (!match) return '';
-  const n = Number(match[0]);
+  const n = Number(match[1]);
   if (!Number.isInteger(n) || n < 5 || n > 99) return '';
   return n;
 }
 
 function normalizePlayerNoCell(rawNo) {
-  const s = String(rawNo ?? '').trim();
+  const s = String(cleanCellValue(rawNo)).trim();
   if (!s || /^(-+|na|n\/a|none|nil)$/i.test(s)) return '';
   const stripped = s.replace(/^(ppl\s*-?|#)/i, '').trim();
   if (/^\d+$/.test(stripped)) {
@@ -186,8 +225,9 @@ function normalizePlayerNoCell(rawNo) {
 
 function normalizeNameForDedup(name) {
   return String(name || '')
+    .normalize('NFKC')
     .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
+    .replace(/[\s\p{P}\p{S}]+/gu, '');
 }
 
 function findHeaderRowIndex(aoa) {
@@ -221,12 +261,35 @@ function parseSingleSheet(sheet, sheetName, isMultiSheet) {
   if (headerIdx < 0) return [];
 
   const range = XLSX.utils.decode_range(ref);
+  const merges = Array.isArray(sheet['!merges']) ? sheet['!merges'] : [];
   const headerRow = aoa[headerIdx] || [];
   const headersByCol = new Map();
   for (let c = 0; c < headerRow.length; c += 1) {
-    const h = String(headerRow[c] ?? '').trim();
+    const h = String(cleanCellValue(headerRow[c])).trim();
     if (h) headersByCol.set(c, h);
   }
+
+  const MERGE_FILL_FIELDS = new Set([
+    ...HEADER_ALIASES.role,
+    ...HEADER_ALIASES.battingStyle,
+    ...HEADER_ALIASES.bowlingStyle,
+    ...HEADER_ALIASES.base,
+  ]);
+
+  const findVerticalMergeValue = (absR, absC) => {
+    for (const m of merges) {
+      if (absR > m.s.r && absR <= m.e.r && absC >= m.s.c && absC <= m.e.c) {
+        // Only propagate when the merge starts inside the data body (below header row)
+        if (m.s.r > range.s.r + headerIdx) {
+          const originCell = sheet[XLSX.utils.encode_cell({ r: m.s.r, c: m.s.c })];
+          if (originCell && originCell.t !== 'e') {
+            return cleanCellValue(originCell.v ?? originCell.w ?? '');
+          }
+        }
+      }
+    }
+    return '';
+  };
 
   const parsed = [];
   for (let r = headerIdx + 1; r < aoa.length; r += 1) {
@@ -236,11 +299,16 @@ function parseSingleSheet(sheet, sheetName, isMultiSheet) {
     const hyperlinkByHeader = {};
 
     for (const [c, headerName] of headersByCol.entries()) {
-      const val = rawArr[c] ?? '';
+      const absR = range.s.r + r;
+      const absC = range.s.c + c;
+      const sheetCell = sheet[XLSX.utils.encode_cell({ r: absR, c: absC })];
+      let val = sheetCell?.t === 'e' ? '' : cleanCellValue(rawArr[c] ?? '');
+      if (String(val).trim() === '' && MERGE_FILL_FIELDS.has(normalizeHeaderKey(headerName))) {
+        val = findVerticalMergeValue(absR, absC);
+      }
       if (String(val).trim() !== '') hasAnyValue = true;
       rawObj[headerName] = val;
 
-      const sheetCell = sheet[XLSX.utils.encode_cell({ r: range.s.r + r, c: range.s.c + c })];
       if (sheetCell?.l?.Target) {
         hasAnyValue = true;
         hyperlinkByHeader[normalizeHeaderKey(headerName)] = sheetCell.l.Target;
@@ -250,6 +318,7 @@ function parseSingleSheet(sheet, sheetName, isMultiSheet) {
     if (!hasAnyValue) continue;
 
     const mapped = mapRowValues(rawObj);
+    const playerName = String(cleanCellValue(mapped.name)).trim();
     for (const alias of HEADER_ALIASES.photoLink) {
       if (hyperlinkByHeader[alias]) {
         mapped.photoLink = hyperlinkByHeader[alias];
@@ -263,14 +332,14 @@ function parseSingleSheet(sheet, sheetName, isMultiSheet) {
       rowNumber,
       rowLabel: isMultiSheet ? `${sheetName} row ${rowNumber}` : `Row ${rowNumber}`,
       playerNo: normalizePlayerNoCell(mapped.playerNo),
-      name: String(mapped.name ?? '').trim(),
-      fatherName: String(mapped.fatherName ?? '').trim(),
+      name: playerName,
+      fatherName: String(cleanCellValue(mapped.fatherName)).trim(),
       age: normalizeAge(mapped.age),
-      role: normalizeRole(mapped.role),
-      battingStyle: normalizeBattingStyle(mapped.battingStyle),
-      bowlingStyle: normalizeBowlingStyle(mapped.bowlingStyle),
+      role: normalizeRole(cleanCellValue(mapped.role)),
+      battingStyle: normalizeBattingStyle(cleanCellValue(mapped.battingStyle)),
+      bowlingStyle: normalizeBowlingStyle(cleanCellValue(mapped.bowlingStyle)),
       base: normalizeBasePrice(mapped.base),
-      photoLink: String(mapped.photoLink ?? '').trim(),
+      photoLink: String(cleanCellValue(mapped.photoLink)).trim(),
     });
   }
 
@@ -282,10 +351,22 @@ function parseSingleSheet(sheet, sheetName, isMultiSheet) {
  * Reads across all worksheets with valid player headers, extracts photo hyperlinks,
  * and merges duplicate player rows appearing across multiple tabs.
  * @param {Buffer} fileBuffer
+ * @param {string} [fileName]
  */
-export function parseExcelPlayers(fileBuffer) {
+export function parseExcelPlayers(fileBuffer, fileName = '') {
   if (!fileBuffer?.length) {
     throw new DomainError('Uploaded spreadsheet is empty.');
+  }
+
+  if (fileName) {
+    const ext = String(fileName).split('.').pop()?.toLowerCase();
+    if (ext && !['xlsx', 'xls', 'csv'].includes(ext)) {
+      throw new DomainError('Unsupported file type. Please upload an .xlsx, .xls, or .csv file.');
+    }
+  }
+
+  if (isDisallowedBinaryPayload(fileBuffer)) {
+    throw new DomainError('Invalid spreadsheet file content. Please upload a valid .xlsx, .xls, or .csv file.');
   }
 
   let workbook;
@@ -310,6 +391,11 @@ export function parseExcelPlayers(fileBuffer) {
     if (sheetRows.length) {
       sheetsUsed.add(sheetName);
       allRows.push(...sheetRows);
+      if (allRows.length > MAX_IMPORT_ROWS) {
+        throw new DomainError(
+          `Spreadsheet exceeds maximum allowed limit (${MAX_IMPORT_ROWS.toLocaleString('en-IN')} rows).`
+        );
+      }
     }
   }
 
