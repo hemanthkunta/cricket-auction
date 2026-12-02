@@ -332,19 +332,54 @@ function openConfirm({ title, message, confirmText = 'Continue', danger = true }
   });
 }
 
+function getTabRole() {
+  try {
+    const r = sessionStorage.getItem('ppl_tab_role') || '';
+    return r === 'admin' || r === 'spectator' ? r : '';
+  } catch {
+    return '';
+  }
+}
+
+function setTabRole(role) {
+  try {
+    if (role === 'admin' || role === 'spectator') {
+      sessionStorage.setItem('ppl_tab_role', role);
+    } else {
+      sessionStorage.removeItem('ppl_tab_role');
+    }
+  } catch {
+    // Ignore storage errors in private browsing modes
+  }
+}
+
+function getActiveRoleHint() {
+  return authStatus.user?.role || getTabRole() || '';
+}
+
+function appendRoleQuery(url) {
+  const role = getActiveRoleHint();
+  if (!role) return url;
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}role=${encodeURIComponent(role)}`;
+}
+
 async function api(url, options = {}) {
+  const role = getActiveRoleHint();
   const res = await fetch(url, {
     credentials: 'same-origin',
     cache: 'no-store',
+    ...options,
     headers: {
       'Content-Type': 'application/json',
+      ...(role ? { 'X-Auction-Role': role } : {}),
       ...(options.headers || {}),
     },
-    ...options,
   });
 
   const body = await res.json().catch(() => ({}));
   if (res.status === 401 && body.code === 'AUTH_REQUIRED') {
+    setTabRole('');
     authStatus = { authenticated: false, user: null };
     applyAuthUI();
     throw new Error(body.error || 'Please sign in to continue.');
@@ -1184,7 +1219,7 @@ function connectWebSocket() {
   }
 
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const url = `${proto}//${window.location.host}/ws`;
+  const url = appendRoleQuery(`${proto}//${window.location.host}/ws`);
   renderSyncStatus('connecting');
   ws = new WebSocket(url);
 
@@ -1209,6 +1244,15 @@ function connectWebSocket() {
       } else if (msg.type === 'presence') {
         updatePresence(msg.presence, msg.connectedClients);
         renderSyncStatus('connected', connectedClients);
+      } else if (msg.type === 'auth:revoked') {
+        setTabRole('');
+        authStatus = { authenticated: false, user: null };
+        applyAuthUI();
+        const errEl = document.getElementById('loginError');
+        if (errEl) {
+          errEl.textContent = msg.reason || 'Your session was revoked by an administrator.';
+          errEl.hidden = false;
+        }
       }
     } catch {
       // Ignore malformed messages
@@ -1218,8 +1262,16 @@ function connectWebSocket() {
   ws.addEventListener('close', (e) => {
     ws = null;
     if (e.code === 4401) {
+      setTabRole('');
       authStatus = { authenticated: false, user: null };
       applyAuthUI();
+      if (e.reason && e.reason !== 'Authentication required') {
+        const errEl = document.getElementById('loginError');
+        if (errEl) {
+          errEl.textContent = e.reason;
+          errEl.hidden = false;
+        }
+      }
       return;
     }
     if (!wsShouldReconnect) return;
@@ -1236,11 +1288,14 @@ async function syncLiveState() {
   }
   isSyncInFlight = true;
   try {
+    const role = getActiveRoleHint();
     const res = await fetch('/api/state', {
       credentials: 'same-origin',
       cache: 'no-store',
+      headers: role ? { 'X-Auction-Role': role } : {},
     });
     if (res.status === 401) {
+      setTabRole('');
       authStatus = { authenticated: false, user: null };
       applyAuthUI();
       return;
@@ -1440,18 +1495,20 @@ document.getElementById('resultsMenu')?.addEventListener('click', (e) => {
   if (exportBtn) {
     const status = exportBtn.dataset.exportXlsx || 'all';
     closeResultsMenu();
-    window.location.href = `/api/players/export.xlsx?status=${encodeURIComponent(status)}`;
+    window.location.href = appendRoleQuery(
+      `/api/players/export.xlsx?status=${encodeURIComponent(status)}`
+    );
   }
 });
 
 function downloadCsv() {
   closeSettingsMenu();
-  window.location.href = '/api/players/export.csv';
+  window.location.href = appendRoleQuery('/api/players/export.csv');
 }
 document.getElementById('exportCsvHeaderBtn').addEventListener('click', downloadCsv);
 document.getElementById('exportCsvResultsBtn').addEventListener('click', downloadCsv);
 document.getElementById('exportExcelResultsBtn')?.addEventListener('click', () => {
-  window.location.href = '/api/players/export.xlsx?status=all';
+  window.location.href = appendRoleQuery('/api/players/export.xlsx?status=all');
 });
 document.getElementById('printResultsBtn').addEventListener('click', () => window.print());
 
@@ -1512,7 +1569,10 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
     }
 
     playLoginSuccessSound();
+    setTabRole(body.user?.role || '');
     authStatus = { authenticated: true, user: body.user };
+    const savedEl = document.getElementById('loginSavedSessions');
+    if (savedEl) savedEl.hidden = true;
     if (body.user?.role === 'admin') {
       spectatorMode = new URLSearchParams(window.location.search).get('view') === 'spectator';
     } else {
@@ -1529,17 +1589,28 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
 });
 
 document.getElementById('logoutBtn').addEventListener('click', async () => {
+  const role = getActiveRoleHint();
   try {
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(role ? { 'X-Auction-Role': role } : {}),
+      },
+      body: JSON.stringify({ role }),
+    });
   } catch {
     // Ignore network error on logout
   }
+  setTabRole('');
   authStatus = { authenticated: false, user: null };
   usersList = [];
   hasCompletedInitialRender = false;
   lastSoldStampKey = '';
   spectatorMode = new URLSearchParams(window.location.search).get('view') === 'spectator';
   applyAuthUI();
+  renderSavedLoginSessions();
   showToast('Signed out.');
 });
 
@@ -1892,7 +1963,7 @@ document.getElementById('importExcelCancelBtn').addEventListener('click', () => 
 });
 
 document.getElementById('downloadTemplateBtn').addEventListener('click', () => {
-  window.location.href = '/api/players/import-template.xlsx';
+  window.location.href = appendRoleQuery('/api/players/import-template.xlsx');
 });
 
 document.getElementById('importExcelForm').addEventListener('submit', async (e) => {
@@ -2277,7 +2348,7 @@ document.getElementById('editTeamForm').addEventListener('submit', async (e) => 
   }
 });
 
-// Admin Spectator Accounts Management
+// Admin Account & Spectator Management
 function renderAccountsTable() {
   const tbody = document.getElementById('accountsTable');
   if (!tbody) return;
@@ -2288,11 +2359,16 @@ function renderAccountsTable() {
   const onlineSet = new Set(
     (presenceStats.onlineUsernames || []).map((name) => String(name).toLowerCase())
   );
+  const currentUserId = authStatus.user?.id || '';
 
   tbody.innerHTML = usersList
     .map((u) => {
       const isOnline = onlineSet.has(String(u.username || '').toLowerCase());
       const roleLabel = u.role === 'admin' ? 'ADMIN' : 'STREAM CLIENT';
+      const isSelf = currentUserId && u.id === currentUserId;
+      const removeBtn = isSelf
+        ? '<span class="muted">Active session</span>'
+        : `<button type="button" class="danger sm" data-action="delete-user" data-id="${esc(u.id)}" data-username="${esc(u.username)}">Remove</button>`;
       return `
       <tr>
         <td data-label="Username"><strong>${esc(u.username)}</strong></td>
@@ -2300,11 +2376,10 @@ function renderAccountsTable() {
         <td data-label="Status"><span class="pill ${isOnline ? 'live-ok' : ''}">${isOnline ? '● Watching live' : 'Offline'}</span></td>
         <td data-label="Created">${esc(u.createdAt || '—')}</td>
         <td data-label="Actions">
-          ${
-            u.role === 'admin'
-              ? '<span class="muted">Primary admin</span>'
-              : `<button type="button" class="danger sm" data-action="delete-user" data-id="${esc(u.id)}" data-username="${esc(u.username)}">Remove</button>`
-          }
+          <div class="row" style="gap: 6px">
+            <button type="button" class="secondary sm" data-action="reset-password" data-id="${esc(u.id)}" data-username="${esc(u.username)}" data-role="${esc(u.role)}">Reset pw</button>
+            ${removeBtn}
+          </div>
         </td>
       </tr>
     `;
@@ -2333,11 +2408,17 @@ document.getElementById('createSpectatorForm').addEventListener('submit', async 
   const submitBtn = document.getElementById('createSpectatorSubmit');
   const userInput = document.getElementById('newSpectatorUsername');
   const pwInput = document.getElementById('newSpectatorPassword');
+  const roleSelect = document.getElementById('newUserRole');
   const username = userInput.value.trim();
   const password = pwInput.value;
+  const role = roleSelect?.value || 'spectator';
+  const minLen = role === 'admin' ? 8 : 4;
 
-  if (!username || password.length < 4) {
-    showToast('Enter a username (3+ chars) and password (4+ chars).', 'error');
+  if (!username || password.length < minLen) {
+    showToast(
+      `Enter a username (3+ chars) and password (${minLen}+ chars for ${role}).`,
+      'error'
+    );
     return;
   }
 
@@ -2345,7 +2426,7 @@ document.getElementById('createSpectatorForm').addEventListener('submit', async 
   try {
     const res = await api('/api/users', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, role }),
     });
     usersList = res.users || [];
     if (res.presence) updatePresence(res.presence);
@@ -2354,7 +2435,7 @@ document.getElementById('createSpectatorForm').addEventListener('submit', async 
       renderAccountsTable();
     }
     e.currentTarget.reset();
-    showToast(`Created stream client account "${username}".`, 'success');
+    showToast(`Created ${role} account "${username}".`, 'success');
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
@@ -2363,13 +2444,23 @@ document.getElementById('createSpectatorForm').addEventListener('submit', async 
 });
 
 document.getElementById('accountsTable').addEventListener('click', async (e) => {
+  const resetBtn = e.target.closest('button[data-action="reset-password"]');
+  if (resetBtn) {
+    document.getElementById('resetPasswordUserId').value = resetBtn.dataset.id || '';
+    document.getElementById('resetPasswordTargetLabel').textContent = `Account: ${resetBtn.dataset.username || ''} (${resetBtn.dataset.role || 'spectator'})`;
+    document.getElementById('resetPasswordInput').value = '';
+    document.getElementById('resetPasswordError').hidden = true;
+    document.getElementById('resetPasswordDialog').showModal();
+    return;
+  }
+
   const btn = e.target.closest('button[data-action="delete-user"]');
   if (!btn) return;
   const id = btn.dataset.id;
   const username = btn.dataset.username;
   const ok = await openConfirm({
-    title: 'Remove client account?',
-    message: `Delete stream client account "${username}"? They will no longer be able to sign in.`,
+    title: 'Remove account?',
+    message: `Delete account "${username}"? Any live sessions for this user will be disconnected immediately.`,
     confirmText: 'Remove',
     danger: true,
   });
@@ -2382,9 +2473,64 @@ document.getElementById('accountsTable').addEventListener('click', async (e) => 
       renderPresenceUI();
       renderAccountsTable();
     }
-    showToast(`Removed client account "${username}".`);
+    showToast(`Removed account "${username}".`);
   } catch (err) {
     showToast(err.message, 'error');
+  }
+});
+
+document.getElementById('resetPasswordCancelBtn')?.addEventListener('click', () => {
+  document.getElementById('resetPasswordDialog').close();
+});
+
+document.getElementById('resetPasswordForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errEl = document.getElementById('resetPasswordError');
+  const saveBtn = document.getElementById('resetPasswordSaveBtn');
+  const userId = document.getElementById('resetPasswordUserId').value;
+  const password = document.getElementById('resetPasswordInput').value;
+  errEl.hidden = true;
+  saveBtn.disabled = true;
+  try {
+    const res = await api(`/api/users/${encodeURIComponent(userId)}/password`, {
+      method: 'PATCH',
+      body: JSON.stringify({ password }),
+    });
+    usersList = res.users || [];
+    renderAccountsTable();
+    document.getElementById('resetPasswordDialog').close();
+    showToast('Password reset and existing sessions disconnected.', 'success');
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.hidden = false;
+  } finally {
+    saveBtn.disabled = false;
+  }
+});
+
+document.getElementById('changeOwnPasswordForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const currentPassword = document.getElementById('currentPasswordInput').value;
+  const newPassword = document.getElementById('newOwnPasswordInput').value;
+  const confirmPassword = document.getElementById('confirmOwnPasswordInput').value;
+  const submitBtn = document.getElementById('changeOwnPasswordBtn');
+
+  if (newPassword !== confirmPassword) {
+    showToast('New password and confirmation do not match.', 'error');
+    return;
+  }
+  submitBtn.disabled = true;
+  try {
+    await api('/api/auth/password', {
+      method: 'PATCH',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    e.currentTarget.reset();
+    showToast('Your password was updated.', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    submitBtn.disabled = false;
   }
 });
 
@@ -2527,18 +2673,78 @@ function initKeyboardArrowNavigation() {
   });
 }
 
+async function renderSavedLoginSessions() {
+  const wrap = document.getElementById('loginSavedSessions');
+  if (!wrap) return;
+  try {
+    const res = await fetch('/api/auth/status', { credentials: 'same-origin' }).then((r) =>
+      r.json()
+    );
+    const roles = Array.isArray(res.availableRoles) ? res.availableRoles : [];
+    if (!roles.length) {
+      wrap.hidden = true;
+      wrap.innerHTML = '';
+      return;
+    }
+    wrap.innerHTML = roles
+      .map(
+        (item) =>
+          `<button type="button" class="secondary sm" data-resume-role="${esc(item.role)}">Continue as ${esc(item.role.toUpperCase())} (${esc(item.username)})</button>`
+      )
+      .join('');
+    wrap.hidden = false;
+  } catch {
+    wrap.hidden = true;
+  }
+}
+
+document.getElementById('loginSavedSessions')?.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-resume-role]');
+  if (!btn) return;
+  const role = btn.dataset.resumeRole;
+  setTabRole(role);
+  const authRes = await fetch(`/api/auth/status?role=${encodeURIComponent(role)}`, {
+    credentials: 'same-origin',
+    headers: { 'X-Auction-Role': role },
+  }).then((r) => r.json());
+  if (authRes.authenticated) {
+    authStatus = { authenticated: true, user: authRes.user };
+    spectatorMode =
+      authRes.user?.role !== 'admin' ||
+      new URLSearchParams(window.location.search).get('view') === 'spectator';
+    await loadInitialSessionData();
+  }
+});
+
 // Boot
 async function init() {
   initBackgroundLights();
   initKeyboardArrowNavigation();
   try {
-    const authRes = await fetch('/api/auth/status', { credentials: 'same-origin' }).then((r) =>
-      r.json()
-    );
-    authStatus = {
-      authenticated: Boolean(authRes.authenticated),
-      user: authRes.user || null,
-    };
+    const viewParam = new URLSearchParams(window.location.search).get('view');
+    const desiredRole =
+      getTabRole() || (viewParam === 'spectator' ? 'spectator' : '');
+    const statusUrl = desiredRole
+      ? `/api/auth/status?role=${encodeURIComponent(desiredRole)}`
+      : '/api/auth/status';
+    const authRes = await fetch(statusUrl, {
+      credentials: 'same-origin',
+      headers: desiredRole ? { 'X-Auction-Role': desiredRole } : {},
+    }).then((r) => r.json());
+
+    if (authRes.authenticated && authRes.user) {
+      setTabRole(authRes.user.role);
+      if (authRes.user.role !== 'admin' || viewParam === 'spectator') {
+        spectatorMode = true;
+      }
+      authStatus = {
+        authenticated: true,
+        user: authRes.user,
+      };
+    } else {
+      authStatus = { authenticated: false, user: null };
+      await renderSavedLoginSessions();
+    }
     await loadInitialSessionData();
   } catch {
     authStatus = { authenticated: false, user: null };

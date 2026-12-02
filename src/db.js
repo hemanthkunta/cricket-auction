@@ -314,13 +314,13 @@ export class AuctionDatabase {
     if (!/^[A-Za-z0-9_.-]+$/.test(cleanUser)) {
       throw new DomainError('Username may only contain letters, numbers, dots, underscores, or hyphens.');
     }
-    if (rawPass.length < 6 || rawPass.length > 100) {
-      if (cleanRole === 'admin' && rawPass.length < 8) {
-        throw new DomainError('Admin password must be at least 8 characters.');
-      }
-      if (rawPass.length < 4) {
-        throw new DomainError('Password must be at least 4 characters.');
-      }
+    const minPassLen = cleanRole === 'admin' ? 8 : 4;
+    if (rawPass.length < minPassLen || rawPass.length > 100) {
+      throw new DomainError(
+        cleanRole === 'admin'
+          ? 'Admin password must be between 8 and 100 characters.'
+          : 'Password must be between 4 and 100 characters.'
+      );
     }
 
     return this.#tx(() => {

@@ -107,6 +107,7 @@
         <div class="actions" style="margin-top: 16px">
           <button type="submit" id="loginSubmitBtn" style="width: 100%">Sign in</button>
         </div>
+        <div id="loginSavedSessions" class="actions" style="margin-top: 10px" hidden></div>
       </form>
     </div>
   </section>
@@ -532,14 +533,21 @@
         <form id="createSpectatorForm" novalidate style="margin-top: 16px">
           <div class="row">
             <div class="field">
-              <label for="newSpectatorUsername">Client username <span aria-hidden="true">*</span></label>
+              <label for="newSpectatorUsername">Account username <span aria-hidden="true">*</span></label>
               <input id="newSpectatorUsername" name="username" required minlength="3" maxlength="40" placeholder="e.g. client1" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
             </div>
             <div class="field">
-              <label for="newSpectatorPassword">Client password <span aria-hidden="true">*</span></label>
-              <input id="newSpectatorPassword" name="password" type="password" required minlength="4" maxlength="100" placeholder="Min 4 characters" autocomplete="new-password">
+              <label for="newSpectatorPassword">Password <span aria-hidden="true">*</span></label>
+              <input id="newSpectatorPassword" name="password" type="password" required minlength="4" maxlength="100" placeholder="Min 4 chars (8+ for Admin)" autocomplete="new-password">
             </div>
-            <button type="submit" id="createSpectatorSubmit">+ Create client account</button>
+            <div class="field" style="max-width: 190px">
+              <label for="newUserRole">Role</label>
+              <select id="newUserRole" name="role">
+                <option value="spectator" selected>Spectator (Read-only)</option>
+                <option value="admin">Admin (Control Room)</option>
+              </select>
+            </div>
+            <button type="submit" id="createSpectatorSubmit">+ Create account</button>
           </div>
         </form>
         <div class="tablewrap" tabindex="0" role="region" aria-labelledby="accounts-table-caption" style="margin-top: 16px">
@@ -557,6 +565,25 @@
             <tbody id="accountsTable"></tbody>
           </table>
         </div>
+
+        <form id="changeOwnPasswordForm" novalidate style="margin-top: 20px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.08)">
+          <h3 style="margin: 0 0 10px; font-size: 1rem">Change Your Admin Password</h3>
+          <div class="row">
+            <div class="field">
+              <label for="currentPasswordInput">Current password <span aria-hidden="true">*</span></label>
+              <input id="currentPasswordInput" name="currentPassword" type="password" required autocomplete="current-password">
+            </div>
+            <div class="field">
+              <label for="newOwnPasswordInput">New password <span aria-hidden="true">*</span></label>
+              <input id="newOwnPasswordInput" name="newPassword" type="password" required minlength="6" maxlength="100" placeholder="Min 6 characters" autocomplete="new-password">
+            </div>
+            <div class="field">
+              <label for="confirmOwnPasswordInput">Confirm new password <span aria-hidden="true">*</span></label>
+              <input id="confirmOwnPasswordInput" name="confirmPassword" type="password" required minlength="6" maxlength="100" autocomplete="new-password">
+            </div>
+            <button type="submit" class="secondary" id="changeOwnPasswordBtn">Update Password</button>
+          </div>
+        </form>
       </div>
     </section>
   </main>
@@ -712,6 +739,24 @@
       <div class="dialog-actions">
         <button type="button" class="secondary" id="importExcelCancelBtn">Close</button>
         <button type="submit" id="importExcelSubmitBtn">Import Players</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Reset Account Password Dialog -->
+  <dialog id="resetPasswordDialog" aria-labelledby="resetPasswordTitle" closedby="any">
+    <h1 id="resetPasswordTitle" class="dialog-title">Reset Account Password</h1>
+    <p class="muted" id="resetPasswordTargetLabel" style="margin-top: 0"></p>
+    <form id="resetPasswordForm">
+      <input type="hidden" id="resetPasswordUserId" name="userId">
+      <div class="field">
+        <label for="resetPasswordInput">New password <span aria-hidden="true">*</span></label>
+        <input id="resetPasswordInput" name="password" type="password" required minlength="4" maxlength="100" placeholder="Min 4 chars (8+ for Admin)" autocomplete="new-password" autofocus>
+      </div>
+      <p id="resetPasswordError" class="error-text" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary" id="resetPasswordCancelBtn">Cancel</button>
+        <button type="submit" id="resetPasswordSaveBtn">Reset Password</button>
       </div>
     </form>
   </dialog>

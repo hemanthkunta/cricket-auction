@@ -126,6 +126,26 @@ export function createAppServer(options = {}) {
     }
   }
 
+  function disconnectUserSockets(userId, reason = 'Session revoked') {
+    if (!userId) return 0;
+    let closedCount = 0;
+    for (const client of wss.clients) {
+      if (client.user?.id === userId) {
+        closedCount += 1;
+        try {
+          if (client.readyState === WebSocket.OPEN) {
+            client.send(JSON.stringify({ type: 'auth:revoked', reason }));
+          }
+          client.close(4401, reason);
+        } catch {
+          client.terminate();
+        }
+      }
+    }
+    if (closedCount > 0) broadcastPresence();
+    return closedCount;
+  }
+
   wss.on('connection', (ws, req) => {
     const session = auth.getSession(req);
     if (!session) {
@@ -210,7 +230,48 @@ export function createAppServer(options = {}) {
 
   app.get('/api/auth/status', auth.statusHandler);
   app.post('/api/auth/login', auth.loginHandler);
-  app.post('/api/auth/logout', auth.logoutHandler);
+  app.post('/api/auth/logout', (req, res) => {
+    const session = auth.getSession(req);
+    auth.logoutHandler(req, res);
+    if (session?.id) {
+      for (const client of wss.clients) {
+        if (
+          client.user?.id === session.id &&
+          (!session.jti || client.user?.jti === session.jti || !client.user?.jti)
+        ) {
+          try {
+            if (client.readyState === WebSocket.OPEN) {
+              client.send(JSON.stringify({ type: 'auth:revoked', reason: 'Signed out' }));
+            }
+            client.close(4401, 'Signed out');
+          } catch {
+            client.terminate();
+          }
+        }
+      }
+      broadcastPresence();
+    }
+  });
+
+  app.patch('/api/auth/password', auth.requireAuth, (req, res, next) => {
+    try {
+      const { currentPassword, newPassword } = req.body || {};
+      const updatedUser = db.changeOwnPassword(req.user.id, currentPassword, newPassword);
+      if (req.user.jti) auth.revokeJti(req.user.jti, req.user.iat);
+      disconnectUserSockets(req.user.id, 'Password changed');
+      auth.issueSessionCookies(req, res, updatedUser);
+      res.json({
+        ok: true,
+        user: {
+          id: updatedUser.id,
+          username: updatedUser.username,
+          role: updatedUser.role,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
 
   app.get('/api/state', auth.requireAuth, (req, res) => {
     const stats = getPresenceStats();
@@ -251,8 +312,28 @@ export function createAppServer(options = {}) {
 
   app.post('/api/users', auth.requireAdmin, (req, res, next) => {
     try {
-      const user = db.createSpectatorUser(req.body || {});
+      const user = db.createUser(req.body || {});
       res.status(201).json({ user, users: db.listUsers(), presence: getPresenceStats() });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.patch('/api/users/:id/password', auth.requireAdmin, (req, res, next) => {
+    try {
+      const { password } = req.body || {};
+      const updated = db.resetUserPassword(req.params.id, password);
+      disconnectUserSockets(req.params.id, 'Password reset by administrator');
+      if (updated.id === req.user.id) {
+        if (req.user.jti) auth.revokeJti(req.user.jti, req.user.iat);
+        auth.issueSessionCookies(req, res, updated);
+      }
+      res.json({
+        ok: true,
+        user: { id: updated.id, username: updated.username, role: updated.role },
+        users: db.listUsers(),
+        presence: getPresenceStats(),
+      });
     } catch (err) {
       next(err);
     }
@@ -260,7 +341,8 @@ export function createAppServer(options = {}) {
 
   app.delete('/api/users/:id', auth.requireAdmin, (req, res, next) => {
     try {
-      db.deleteSpectatorUser(req.params.id);
+      db.deleteUser(req.params.id, req.user.id);
+      disconnectUserSockets(req.params.id, 'Account removed');
       res.json({ ok: true, users: db.listUsers(), presence: getPresenceStats() });
     } catch (err) {
       next(err);
