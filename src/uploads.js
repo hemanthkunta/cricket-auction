@@ -8,7 +8,7 @@ import { DomainError } from './db.js';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB for browser canvas uploads
 const MAX_REMOTE_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB for remote photo links
-const MAX_ZIP_BYTES = 40 * 1024 * 1024; // 40 MB compressed ZIP upload cap
+const MAX_ZIP_BYTES = 150 * 1024 * 1024; // 150 MB compressed ZIP upload cap
 const MAX_ZIP_ENTRIES = 1500;
 const MAX_ZIP_DECOMPRESSED_BYTES = 60 * 1024 * 1024;
 const MAX_REDIRECTS = 3;

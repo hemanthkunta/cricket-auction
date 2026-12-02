@@ -2238,8 +2238,8 @@ document.getElementById('importPhotosZipForm')?.addEventListener('submit', async
     fileInput.focus();
     return;
   }
-  if (file.size > 40 * 1024 * 1024) {
-    errEl.textContent = 'ZIP file exceeds 40 MB upload limit.';
+  if (file.size > 150 * 1024 * 1024) {
+    errEl.textContent = 'ZIP file exceeds 150 MB upload limit.';
     errEl.hidden = false;
     return;
   }
