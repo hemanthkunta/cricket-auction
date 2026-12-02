@@ -29,6 +29,8 @@ body {
   color: var(--text);
   font: 15px/1.45 Arial, sans-serif;
   min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
   overflow-x: hidden;
 }
 
@@ -508,10 +510,11 @@ button.kb-active {
 .login-screen {
   position: relative;
   z-index: 1;
-  min-height: calc(100dvh - 155px);
+  min-height: auto;
   display: grid;
   place-items: center;
   padding: 24px 4%;
+  flex: 1;
 }
 
 .login-screen[hidden] {
@@ -724,6 +727,7 @@ button.kb-active {
   max-width: 1400px;
   margin: auto;
   padding: 22px 4% 84px;
+  flex: 1;
 }
 
 .spectator-banner {
