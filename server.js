@@ -969,7 +969,7 @@ export function createAppServer(options = {}) {
         }
         testDb.close();
       } catch (err) {
-        try { fs.unlinkSync(tmpPath); } catch (e) { /* ignore cleanup error */ }
+        try { fs.unlinkSync(tmpPath); } catch (_e) { /* ignore cleanup error */ }
         return res.status(400).json({ error: `Invalid backup database: ${err.message}` });
       }
 
@@ -981,7 +981,7 @@ export function createAppServer(options = {}) {
         if (fs.existsSync(dbPath)) {
           fs.copyFileSync(dbPath, oldPath);
         }
-      } catch (e) { /* ignore backup error */ }
+      } catch (_e) { /* ignore backup error */ }
 
       // Replace with new database
       fs.renameSync(tmpPath, dbPath);
