@@ -73,6 +73,7 @@ export function createAppServer(options = {}) {
   app.use(
     helmet({
       crossOriginEmbedderPolicy: false,
+      hsts: false,
       referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
       contentSecurityPolicy: {
         directives: {
@@ -86,6 +87,7 @@ export function createAppServer(options = {}) {
           baseUri: ["'self'"],
           frameAncestors: ["'none'"],
           formAction: ["'self'"],
+          upgradeInsecureRequests: null,
         },
       },
     })

@@ -30,6 +30,7 @@ export function loadConfig(options = {}) {
   const env = options.env || process.env;
   const nodeEnv = String(options.nodeEnv || env.NODE_ENV || 'development').trim().toLowerCase();
   const isProduction = nodeEnv === 'production';
+  const isTest = nodeEnv === 'test' || Boolean(env.NODE_TEST_CONTEXT);
 
   const portRaw = options.port ?? env.PORT ?? 3000;
   const port = Number(portRaw);
@@ -52,7 +53,7 @@ export function loadConfig(options = {}) {
     env.BACKUPS_DIR ||
     path.join(dataDir, 'backups');
 
-  const backupIntervalRaw = options.backupIntervalMs ?? env.BACKUP_INTERVAL_MS ?? (nodeEnv === 'test' ? 0 : 30 * 60 * 1000);
+  const backupIntervalRaw = options.backupIntervalMs ?? env.BACKUP_INTERVAL_MS ?? (isTest ? 0 : 30 * 60 * 1000);
   const backupIntervalMs = Math.max(0, Math.trunc(Number(backupIntervalRaw) || 0));
 
   const secret = options.secret ?? env.SESSION_SECRET ?? '';
@@ -108,6 +109,6 @@ export function loadConfig(options = {}) {
     },
     allowedOrigins: parseOrigins(options.allowedOrigins ?? env.ALLOWED_ORIGINS ?? ''),
     trustProxy: parseTrustProxy(options.trustProxy ?? env.TRUST_PROXY),
-    logLevel: String(options.logLevel || env.LOG_LEVEL || (nodeEnv === 'test' ? 'silent' : 'info')),
+    logLevel: String(options.logLevel || env.LOG_LEVEL || (isTest ? 'silent' : 'info')),
   };
 }
