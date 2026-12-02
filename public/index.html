@@ -84,11 +84,15 @@
         <button type="button" class="secondary admin-only" id="copySpectatorLinkBtn" hidden>Copy Spectator Link</button>
         <button type="button" class="secondary admin-only control-only" id="exportCsvHeaderBtn" hidden>Export CSV</button>
         <button type="button" class="secondary admin-only control-only" id="downloadBackupBtn" hidden>Download DB Backup</button>
+        <button type="button" class="secondary admin-only control-only" id="restoreBackupBtn" hidden>Restore DB Backup</button>
         <button type="button" class="danger admin-only control-only" id="resetAllBtn" hidden>Reset demo data</button>
         <button type="button" class="secondary" id="logoutBtn" hidden>Sign out</button>
       </div>
     </div>
   </div>
+
+  <!-- Hidden file input for restore backup -->
+  <input type="file" id="restoreBackupInput" accept=".db,application/octet-stream" hidden>
 
   <section id="loginScreen" class="login-screen">
     <div class="box login-card">

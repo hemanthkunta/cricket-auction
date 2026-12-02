@@ -933,6 +933,82 @@ export function createAppServer(options = {}) {
     }
   });
 
+  // Restore database from backup file
+  app.post('/api/admin/restore', auth.requireAdmin, heavyOpLimiter, express.raw({ type: 'application/octet-stream', limit: '100mb' }), async (req, res, next) => {
+    try {
+      if (!req.body || !req.body.length) {
+        return res.status(400).json({ error: 'No backup file provided.' });
+      }
+      if (req.body.length > 100 * 1024 * 1024) {
+        return res.status(413).json({ error: 'Backup file too large (max 100MB).' });
+      }
+
+      // Validate it's a SQLite database (check header)
+      const header = req.body.subarray(0, 16).toString('binary');
+      if (!header.startsWith('SQLite format 3')) {
+        return res.status(400).json({ error: 'Invalid backup file: not a SQLite database.' });
+      }
+
+      const dbPath = config.dbPath;
+      const tmpPath = dbPath + '.restore.tmp';
+      const oldPath = dbPath + '.old';
+
+      // Write new database to temp file
+      fs.writeFileSync(tmpPath, req.body);
+
+      // Validate the new database can be opened and has required tables
+      const DatabaseSync = require('node:sqlite').DatabaseSync;
+      let testDb;
+      try {
+        testDb = new DatabaseSync(tmpPath);
+        const tables = testDb.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(t => t.name);
+        const requiredTables = ['players', 'teams', 'users', 'auction_state', 'schema_migrations'];
+        const missing = requiredTables.filter(t => !tables.includes(t));
+        if (missing.length) {
+          throw new Error(`Missing required tables: ${missing.join(', ')}`);
+        }
+        testDb.close();
+      } catch (err) {
+        try { fs.unlinkSync(tmpPath); } catch {}
+        return res.status(400).json({ error: `Invalid backup database: ${err.message}` });
+      }
+
+      // Close current database connection
+      db.close();
+
+      // Backup current database (just in case)
+      try {
+        if (fs.existsSync(dbPath)) {
+          fs.copyFileSync(dbPath, oldPath);
+        }
+      } catch {}
+
+      // Replace with new database
+      fs.renameSync(tmpPath, dbPath);
+
+      // Reinitialize database connection
+      // Note: This requires the server to be restarted or the db instance recreated
+      // For now, we'll return success and the admin needs to refresh
+      res.json({ 
+        ok: true, 
+        message: 'Database restored successfully. Please refresh the page to reload data.' 
+      });
+
+      // Broadcast to all connected clients to refresh
+      broadcastState({ 
+        action: 'database:restored', 
+        summary: 'Database restored from backup' 
+      });
+
+      // Schedule process exit to force restart (if using a process manager)
+      // In Azure, this will cause the container to restart
+      setTimeout(() => process.exit(0), 1000);
+
+    } catch (err) {
+      next(err);
+    }
+  });
+
   app.post('/api/reset', auth.requireAdmin, (_req, res, next) => {
     try {
       const { photoUrls } = db.resetAll();

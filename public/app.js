@@ -1605,6 +1605,38 @@ document.getElementById('downloadBackupBtn')?.addEventListener('click', () => {
   closeSettingsMenu();
   window.location.href = appendRoleQuery('/api/admin/backup');
 });
+document.getElementById('restoreBackupBtn')?.addEventListener('click', () => {
+  closeSettingsMenu();
+  document.getElementById('restoreBackupInput').click();
+});
+document.getElementById('restoreBackupInput')?.addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  if (!file.name.endsWith('.db')) {
+    showToast('Please select a .db backup file.', 'error');
+    return;
+  }
+  if (!confirm('This will REPLACE the current database with the backup. All current data will be lost. Continue?')) {
+    e.target.value = '';
+    return;
+  }
+  showToast('Restoring database...', 'info');
+  try {
+    const res = await fetch(appendRoleQuery('/api/admin/restore'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Restore failed');
+    showToast(data.message || 'Database restored. Refreshing...', 'success');
+    setTimeout(() => window.location.reload(), 2000);
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    e.target.value = '';
+  }
+});
 document.getElementById('exportCsvResultsBtn').addEventListener('click', downloadCsv);
 document.getElementById('exportExcelResultsBtn')?.addEventListener('click', () => {
   window.location.href = appendRoleQuery('/api/players/export.xlsx?status=all');
