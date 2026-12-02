@@ -4,14 +4,35 @@
   "description": "Full-stack real-time Player Auction Control Room for PPL Season 2",
   "type": "module",
   "main": "server.js",
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-include=\"server.js\" --test-coverage-lines=80 tests/*.test.js",
+    "test:e2e": "node --test tests/e2e/auction.e2e.test.js",
+    "test:load": "node tests/load.js",
+    "lint": "eslint .",
+    "audit": "npm audit --audit-level=high"
   },
   "dependencies": {
+    "adm-zip": "^0.6.1",
+    "compression": "^1.8.2",
     "express": "^5.1.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0",
     "ws": "^8.18.1",
-    "xlsx": "^0.18.5"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "autocannon": "^9.0.0",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "playwright": "^1.65.2"
   }
 }
