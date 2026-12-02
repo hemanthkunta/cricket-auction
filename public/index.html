@@ -82,6 +82,7 @@
         <button type="button" class="secondary admin-only" id="toggleSpectatorBtn" hidden>Spectator View</button>
         <button type="button" class="secondary admin-only" id="copySpectatorLinkBtn" hidden>Copy Spectator Link</button>
         <button type="button" class="secondary admin-only control-only" id="exportCsvHeaderBtn" hidden>Export CSV</button>
+        <button type="button" class="secondary admin-only control-only" id="downloadBackupBtn" hidden>Download DB Backup</button>
         <button type="button" class="danger admin-only control-only" id="resetAllBtn" hidden>Reset demo data</button>
         <button type="button" class="secondary" id="logoutBtn" hidden>Sign out</button>
       </div>
@@ -111,6 +112,11 @@
       </form>
     </div>
   </section>
+
+  <div id="connectionBanner" class="connection-banner" role="status" aria-live="polite" hidden>
+    <span class="connection-dot" aria-hidden="true"></span>
+    <span id="connectionBannerText">Reconnecting to live auction server...</span>
+  </div>
 
   <main class="wrap" id="appMain" hidden>
     <div class="tablist-scroll control-only" id="tabsContainer">
@@ -398,6 +404,11 @@
             </thead>
             <tbody id="playersTable"></tbody>
           </table>
+        </div>
+        <div id="playersPagination" class="players-pagination" hidden>
+          <button type="button" class="secondary sm" id="playersPrevPageBtn">← Previous</button>
+          <span class="muted" id="playersPageInfo">Page 1 of 1</span>
+          <button type="button" class="secondary sm" id="playersNextPageBtn">Next →</button>
         </div>
       </div>
     </section>

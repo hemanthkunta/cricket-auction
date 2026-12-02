@@ -35,6 +35,8 @@ let syncDebounceTimer = null;
 let reconnectDelayMs = 1000;
 let spectatorMode = new URLSearchParams(window.location.search).get('view') === 'spectator';
 let resultsStatusFilter = 'all';
+let playersPage = 1;
+const PLAYERS_PAGE_SIZE = 50;
 let liveSearchActiveIndex = 0;
 let lastSoldStampKey = '';
 let hasCompletedInitialRender = false;
@@ -441,6 +443,8 @@ function renderHeaderAuth() {
   document.getElementById('toggleSpectatorBtn').hidden = !isAdmin;
   document.getElementById('copySpectatorLinkBtn').hidden = !isAdmin;
   document.getElementById('exportCsvHeaderBtn').hidden = !isAdmin;
+  const backupBtn = document.getElementById('downloadBackupBtn');
+  if (backupBtn) backupBtn.hidden = !isAdmin;
   document.getElementById('resetAllBtn').hidden = !isAdmin;
   document.getElementById('logoutBtn').hidden = !isAuthed;
   const watermark = document.getElementById('liveWatchersWatermark');
@@ -461,6 +465,8 @@ function applyAuthUI() {
   document.body.classList.toggle('role-spectator', isAuthed && !isAdmin);
 
   if (!isAuthed) {
+    const banner = document.getElementById('connectionBanner');
+    if (banner) banner.hidden = true;
     wsShouldReconnect = false;
     clearTimeout(wsReconnectTimer);
     stopLiveSyncLoop();
@@ -545,6 +551,8 @@ function updatePresence(presence, fallbackConnectedClients) {
 
 function renderSyncStatus(status, clients = connectedClients) {
   const pill = document.getElementById('syncStatus');
+  const banner = document.getElementById('connectionBanner');
+  const bannerText = document.getElementById('connectionBannerText');
   if (status === 'connected') {
     pill.className = 'pill live-ok';
     const spectators = Number(presenceStats.spectatorCount || 0);
@@ -552,12 +560,28 @@ function renderSyncStatus(status, clients = connectedClients) {
       spectators > 0
         ? `LIVE SYNC • ${spectators} WATCHING • ${clients} ONLINE`
         : `LIVE SYNC • ${clients} ${clients === 1 ? 'DEVICE' : 'DEVICES'}`;
+    if (banner) banner.hidden = true;
   } else if (status === 'connecting') {
     pill.className = 'pill';
     pill.textContent = 'CONNECTING...';
+    if (banner && navigator.onLine === false) {
+      if (bannerText) bannerText.textContent = 'You appear offline. Reconnecting when network returns...';
+      banner.hidden = false;
+    } else if (banner) {
+      banner.hidden = true;
+    }
   } else {
     pill.className = 'pill live-off';
     pill.textContent = 'RECONNECTING...';
+    if (banner && authStatus.authenticated) {
+      if (bannerText) {
+        bannerText.textContent =
+          navigator.onLine === false
+            ? 'Network offline — waiting for connection to resume live auction...'
+            : 'Live connection dropped — reconnecting to auction server...';
+      }
+      banner.hidden = false;
+    }
   }
 }
 
@@ -1028,15 +1052,35 @@ function renderPlayersTable() {
     : `${state.players.length} players`;
 
   const tbody = document.getElementById('playersTable');
+  const pager = document.getElementById('playersPagination');
+  const pageInfo = document.getElementById('playersPageInfo');
+  const prevBtn = document.getElementById('playersPrevPageBtn');
+  const nextBtn = document.getElementById('playersNextPageBtn');
+
   if (!filtered.length) {
     tbody.innerHTML = state.players.length
       ? '<tr><td colspan="8" class="empty">No matching players found.</td></tr>'
       : '<tr><td colspan="8" class="empty">No players added yet.</td></tr>';
+    if (pager) pager.hidden = true;
     syncPlayerSelectionUI(filtered);
     return;
   }
 
-  tbody.innerHTML = filtered
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PLAYERS_PAGE_SIZE));
+  playersPage = Math.max(1, Math.min(playersPage, totalPages));
+  const startIdx = (playersPage - 1) * PLAYERS_PAGE_SIZE;
+  const pageRows = filtered.slice(startIdx, startIdx + PLAYERS_PAGE_SIZE);
+
+  if (pager) {
+    pager.hidden = totalPages <= 1;
+    if (pageInfo) {
+      pageInfo.textContent = `Page ${playersPage} of ${totalPages} (showing ${startIdx + 1}–${Math.min(filtered.length, startIdx + pageRows.length)} of ${filtered.length})`;
+    }
+    if (prevBtn) prevBtn.disabled = playersPage <= 1;
+    if (nextBtn) nextBtn.disabled = playersPage >= totalPages;
+  }
+
+  tbody.innerHTML = pageRows
     .map((p) => {
       const teamName = teamById(p.teamId)?.name || '—';
       const code = playerCodeOf(p);
@@ -1557,6 +1601,10 @@ function downloadCsv() {
   window.location.href = appendRoleQuery('/api/players/export.csv');
 }
 document.getElementById('exportCsvHeaderBtn').addEventListener('click', downloadCsv);
+document.getElementById('downloadBackupBtn')?.addEventListener('click', () => {
+  closeSettingsMenu();
+  window.location.href = appendRoleQuery('/api/admin/backup');
+});
 document.getElementById('exportCsvResultsBtn').addEventListener('click', downloadCsv);
 document.getElementById('exportExcelResultsBtn')?.addEventListener('click', () => {
   window.location.href = appendRoleQuery('/api/players/export.xlsx?status=all');
@@ -2211,6 +2259,19 @@ document.getElementById('importPhotosZipForm')?.addEventListener('submit', async
 });
 
 document.getElementById('playerSearch').addEventListener('input', () => {
+  playersPage = 1;
+  renderPlayersTable();
+});
+
+document.getElementById('playersPrevPageBtn')?.addEventListener('click', () => {
+  if (playersPage > 1) {
+    playersPage -= 1;
+    renderPlayersTable();
+  }
+});
+
+document.getElementById('playersNextPageBtn')?.addEventListener('click', () => {
+  playersPage += 1;
   renderPlayersTable();
 });
 
