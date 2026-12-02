@@ -286,6 +286,7 @@
           </div>
           <div class="row admin-only">
             <button type="button" id="openImportExcelBtn">Upload Excel</button>
+            <button type="button" class="secondary" id="openImportPhotosZipBtn">Upload Photos (.zip)</button>
             <button type="button" class="secondary" id="toggleSelectAllPlayersBtn">Select all</button>
             <button type="button" class="secondary" id="requeueSelectedPlayersBtn" disabled>Re-queue selected</button>
             <button type="button" class="danger" id="deleteSelectedPlayersBtn" disabled>Delete selected</button>
@@ -759,6 +760,29 @@
       <div class="dialog-actions">
         <button type="button" class="secondary" id="resetPasswordCancelBtn">Cancel</button>
         <button type="submit" id="resetPasswordSaveBtn">Reset Password</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Upload Photos ZIP Dialog -->
+  <dialog id="importPhotosZipDialog" aria-labelledby="importPhotosZipTitle" closedby="any">
+    <h1 id="importPhotosZipTitle" class="dialog-title">Bulk Upload Player Photos (.zip)</h1>
+    <p class="muted" style="margin-top: 0">
+      Upload a <strong>.zip</strong> archive of <strong>JPG, PNG, or WebP</strong> photos. Files named by Player ID (e.g. <code>PPL001.jpg</code> or <code>1.png</code>) or exact Player Name (e.g. <code>Virat Sample.jpg</code>) are matched automatically.
+    </p>
+    <p class="muted" style="font-size: 12px">
+      Limits: max 40 MB ZIP, max 1,500 files, max 5 MB per photo.
+    </p>
+    <form id="importPhotosZipForm">
+      <div class="field">
+        <label for="zipPhotosInput">Choose .zip archive <span aria-hidden="true">*</span></label>
+        <input id="zipPhotosInput" name="zipFile" type="file" accept=".zip,application/zip,application/x-zip-compressed" required autofocus>
+      </div>
+      <p id="importPhotosZipError" class="error-text" role="alert" hidden></p>
+      <div id="importPhotosZipResult" class="import-result" hidden></div>
+      <div class="dialog-actions">
+        <button type="button" class="secondary" id="importPhotosZipCancelBtn">Close</button>
+        <button type="submit" id="importPhotosZipSubmitBtn">Match &amp; Upload Photos</button>
       </div>
     </form>
   </dialog>

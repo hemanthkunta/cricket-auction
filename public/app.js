@@ -2046,11 +2046,18 @@ document.getElementById('importExcelForm').addEventListener('submit', async (e) 
         (metaBits.length ? ` (${metaBits.join(' • ')})` : '') +
         '.',
     ];
-    if (res.warnings?.length) {
+    if (res.photoWarnings?.length || res.warnings?.length) {
+      const warningItems = res.photoWarnings?.length
+        ? res.photoWarnings.map((w) => {
+            const who = [w.rowLabel, w.playerNo, w.name].filter(Boolean).join(' • ');
+            return `<li><strong>${esc(who)}</strong>: ${esc(w.reason)}</li>`;
+          })
+        : res.warnings.map((w) => `<li>${esc(w)}</li>`);
       parts.push(
-        `<div style="margin-top:6px;color:#ffd88a">Photo warnings:</div><ul>${res.warnings
-          .map((w) => `<li>${esc(w)}</li>`)
-          .join('')}</ul>`
+        `<div style="margin-top:8px;color:#ffd88a">Photo warnings (${warningItems.length} skipped — upload a ZIP instead if Drive links are private):</div><ul>${warningItems.join('')}</ul>`
+      );
+      parts.push(
+        `<div class="row" style="margin-top:8px;gap:8px"><button type="button" class="secondary sm" data-action="switch-to-zip-upload">Upload Photos (.zip)</button></div>`
       );
     }
     if (res.errors?.length) {
@@ -2065,6 +2072,95 @@ document.getElementById('importExcelForm').addEventListener('submit', async (e) 
 
     if (res.importedCount > 0) {
       showToast(`Imported ${res.importedCount} player(s) from Excel.`, 'success');
+      fileInput.value = '';
+    }
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.hidden = false;
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = prevLabel;
+  }
+});
+
+document.getElementById('importExcelResult')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-action="switch-to-zip-upload"]');
+  if (!btn) return;
+  document.getElementById('importExcelDialog')?.close();
+  document.getElementById('openImportPhotosZipBtn')?.click();
+});
+
+document.getElementById('openImportPhotosZipBtn')?.addEventListener('click', () => {
+  document.getElementById('importPhotosZipError').hidden = true;
+  document.getElementById('importPhotosZipResult').hidden = true;
+  document.getElementById('importPhotosZipResult').innerHTML = '';
+  document.getElementById('importPhotosZipForm').reset();
+  document.getElementById('importPhotosZipDialog').showModal();
+});
+
+document.getElementById('importPhotosZipCancelBtn')?.addEventListener('click', () => {
+  document.getElementById('importPhotosZipDialog').close();
+});
+
+document.getElementById('importPhotosZipForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fileInput = document.getElementById('zipPhotosInput');
+  const submitBtn = document.getElementById('importPhotosZipSubmitBtn');
+  const errEl = document.getElementById('importPhotosZipError');
+  const resultEl = document.getElementById('importPhotosZipResult');
+
+  errEl.hidden = true;
+  resultEl.hidden = true;
+  resultEl.innerHTML = '';
+
+  const file = fileInput.files[0];
+  if (!file) {
+    errEl.textContent = 'Please select a .zip archive.';
+    errEl.hidden = false;
+    fileInput.focus();
+    return;
+  }
+  if (file.size > 40 * 1024 * 1024) {
+    errEl.textContent = 'ZIP file exceeds 40 MB upload limit.';
+    errEl.hidden = false;
+    return;
+  }
+
+  submitBtn.disabled = true;
+  const prevLabel = submitBtn.textContent;
+  submitBtn.textContent = 'Matching photos...';
+  try {
+    const zipDataBase64 = await readFileAsBase64(file);
+    const res = await api('/api/players/import-photos-zip', {
+      method: 'POST',
+      body: JSON.stringify({ fileName: file.name, zipDataBase64 }),
+    });
+
+    const parts = [
+      `<strong>Matched ${res.matchedCount} player photo${res.matchedCount === 1 ? '' : 's'}</strong>` +
+        (res.unmatchedCount ? ` (${res.unmatchedCount} unmatched)` : '') +
+        '.',
+    ];
+    if (res.matched?.length) {
+      parts.push(
+        `<div style="margin-top:6px;color:#9cf4b2">Matched:</div><ul>${res.matched
+          .slice(0, 30)
+          .map((m) => `<li>${esc(m.fileName)} → ${esc(m.playerCode || '')} ${esc(m.name)}</li>`)
+          .join('')}${res.matched.length > 30 ? `<li>…and ${res.matched.length - 30} more</li>` : ''}</ul>`
+      );
+    }
+    if (res.unmatched?.length) {
+      parts.push(
+        `<div style="margin-top:6px;color:#ffd88a">Unmatched / skipped (${res.unmatched.length}):</div><ul>${res.unmatched
+          .slice(0, 50)
+          .map((u) => `<li><strong>${esc(u.fileName)}</strong>: ${esc(u.reason)}</li>`)
+          .join('')}${res.unmatched.length > 50 ? `<li>…and ${res.unmatched.length - 50} more</li>` : ''}</ul>`
+      );
+    }
+    resultEl.innerHTML = parts.join('');
+    resultEl.hidden = false;
+    if (res.matchedCount > 0) {
+      showToast(`Updated photos for ${res.matchedCount} player(s).`, 'success');
       fileInput.value = '';
     }
   } catch (err) {

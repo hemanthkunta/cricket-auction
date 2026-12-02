@@ -5,7 +5,12 @@ import express from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
 import { AuctionDatabase, DomainError } from './src/db.js';
 import { createAuth } from './src/auth.js';
-import { savePhotoDataUrl, savePhotoFromUrl, deleteUploadFile } from './src/uploads.js';
+import {
+  savePhotoDataUrl,
+  savePhotoFromUrl,
+  extractAndMatchZipPhotos,
+  deleteUploadFile,
+} from './src/uploads.js';
 import {
   parseExcelPlayers,
   buildTemplateWorkbookBuffer,
@@ -404,6 +409,7 @@ export function createAppServer(options = {}) {
       const rows = parseExcelPlayers(buffer);
 
       const warnings = [];
+      const photoWarnings = [];
       const errors = [];
       const downloadedPhotos = new Array(rows.length).fill('');
 
@@ -425,6 +431,13 @@ export function createAppServer(options = {}) {
             } catch (err) {
               const label = row.rowLabel || `Row ${row.rowNumber}`;
               warnings.push(`${label} (${row.name}): photo link skipped (${err.message})`);
+              photoWarnings.push({
+                rowLabel: label,
+                playerNo: row.playerNo || '',
+                name: row.name,
+                photoLink: row.photoLink,
+                reason: err.message,
+              });
             }
           }
         })
@@ -470,7 +483,50 @@ export function createAppServer(options = {}) {
         photosSaved,
         skippedCount: errors.length,
         warnings,
+        photoWarnings,
         errors,
+        state: db.getFullState(),
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/players/import-photos-zip', auth.requireAdmin, (req, res, next) => {
+    try {
+      const rawData = String(req.body?.zipDataBase64 || '').trim();
+      if (!rawData) {
+        throw new DomainError('Please choose a .zip file containing player photos.');
+      }
+      const base64 = rawData.replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
+      const zipBuffer = Buffer.from(base64, 'base64');
+      const players = db.getFullState().players;
+      const result = extractAndMatchZipPhotos(uploadsDir, zipBuffer, players);
+
+      const applied = [];
+      for (const item of result.matched) {
+        try {
+          const { previousPhoto } = db.updatePlayerPhoto(item.playerId, item.photoUrl);
+          if (previousPhoto) deleteUploadFile(uploadsDir, previousPhoto);
+          applied.push(item);
+        } catch (err) {
+          deleteUploadFile(uploadsDir, item.photoUrl);
+          result.unmatched.push({ fileName: item.fileName, reason: err.message });
+        }
+      }
+
+      if (applied.length > 0) {
+        broadcastState({
+          action: 'players:photos-imported',
+          summary: `Updated photos for ${applied.length} player${applied.length === 1 ? '' : 's'}`,
+        });
+      }
+
+      res.status(200).json({
+        matchedCount: applied.length,
+        unmatchedCount: result.unmatched.length,
+        matched: applied,
+        unmatched: result.unmatched,
         state: db.getFullState(),
       });
     } catch (err) {

@@ -794,6 +794,21 @@ export class AuctionDatabase {
     });
   }
 
+  updatePlayerPhoto(id, photoUrl) {
+    return this.#tx(() => {
+      const existing = this.db.prepare('SELECT id, photo_url, player_no, name FROM players WHERE id = ?').get(id);
+      if (!existing) throw new DomainError('Player not found.', 404);
+      const nextPhoto = String(photoUrl || '').trim();
+      this.db.prepare('UPDATE players SET photo_url = ? WHERE id = ?').run(nextPhoto, id);
+      return {
+        previousPhoto: nextPhoto !== existing.photo_url ? existing.photo_url : '',
+        playerId: existing.id,
+        playerNo: existing.player_no,
+        name: existing.name,
+      };
+    });
+  }
+
   deletePlayer(id) {
     return this.#tx(() => {
       const player = this.db.prepare('SELECT * FROM players WHERE id = ?').get(id);
