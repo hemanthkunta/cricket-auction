@@ -175,58 +175,97 @@ export class AuctionDatabase {
       CREATE INDEX IF NOT EXISTS idx_players_status ON players(status);
       CREATE INDEX IF NOT EXISTS idx_players_team ON players(team_id);
       CREATE INDEX IF NOT EXISTS idx_bid_history_player ON bid_history(player_id);
+
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
     `);
 
-    // Migrate existing SQLite databases created before profile columns existed
-    const cols = new Set(
-      this.db
-        .prepare('PRAGMA table_info(players)')
-        .all()
-        .map((c) => c.name)
-    );
-    if (!cols.has('father_name')) {
-      this.db.exec("ALTER TABLE players ADD COLUMN father_name TEXT NOT NULL DEFAULT ''");
-    }
-    if (!cols.has('age')) {
-      this.db.exec('ALTER TABLE players ADD COLUMN age INTEGER');
-    }
-    if (!cols.has('batting_style')) {
-      this.db.exec("ALTER TABLE players ADD COLUMN batting_style TEXT NOT NULL DEFAULT ''");
-    }
-    if (!cols.has('bowling_style')) {
-      this.db.exec("ALTER TABLE players ADD COLUMN bowling_style TEXT NOT NULL DEFAULT ''");
-    }
-    if (!cols.has('player_no')) {
-      this.db.exec('ALTER TABLE players ADD COLUMN player_no INTEGER');
-    }
+    const applyMigration = (version, name, fn) => {
+      const done = this.db
+        .prepare('SELECT version FROM schema_migrations WHERE version = ?')
+        .get(version);
+      if (done) return;
+      fn();
+      this.db.prepare('INSERT INTO schema_migrations (version, name) VALUES (?, ?)').run(version, name);
+    };
 
-    // Backfill player_no for any legacy rows and enforce uniqueness
-    const missingNoRows = this.db
-      .prepare('SELECT id FROM players WHERE player_no IS NULL ORDER BY rowid ASC')
-      .all();
-    if (missingNoRows.length) {
-      let nextNo =
-        (this.db.prepare('SELECT COALESCE(MAX(player_no), 0) AS maxNo FROM players').get()?.maxNo ||
-          0) + 1;
-      const updateNo = this.db.prepare('UPDATE players SET player_no = ? WHERE id = ?');
-      for (const row of missingNoRows) {
-        updateNo.run(nextNo, row.id);
-        nextNo += 1;
+    applyMigration(1, 'initial_schema_and_indexes', () => {
+      // Base tables and hot indexes ensured above
+    });
+
+    applyMigration(2, 'player_profile_columns', () => {
+      const cols = new Set(
+        this.db
+          .prepare('PRAGMA table_info(players)')
+          .all()
+          .map((c) => c.name)
+      );
+      if (!cols.has('father_name')) {
+        this.db.exec("ALTER TABLE players ADD COLUMN father_name TEXT NOT NULL DEFAULT ''");
       }
-    }
+      if (!cols.has('age')) {
+        this.db.exec('ALTER TABLE players ADD COLUMN age INTEGER');
+      }
+      if (!cols.has('batting_style')) {
+        this.db.exec("ALTER TABLE players ADD COLUMN batting_style TEXT NOT NULL DEFAULT ''");
+      }
+      if (!cols.has('bowling_style')) {
+        this.db.exec("ALTER TABLE players ADD COLUMN bowling_style TEXT NOT NULL DEFAULT ''");
+      }
+      if (!cols.has('player_no')) {
+        this.db.exec('ALTER TABLE players ADD COLUMN player_no INTEGER');
+      }
+
+      const missingNoRows = this.db
+        .prepare('SELECT id FROM players WHERE player_no IS NULL ORDER BY rowid ASC')
+        .all();
+      if (missingNoRows.length) {
+        let nextNo =
+          (this.db.prepare('SELECT COALESCE(MAX(player_no), 0) AS maxNo FROM players').get()
+            ?.maxNo || 0) + 1;
+        const updateNo = this.db.prepare('UPDATE players SET player_no = ? WHERE id = ?');
+        for (const row of missingNoRows) {
+          updateNo.run(nextNo, row.id);
+          nextNo += 1;
+        }
+      }
+    });
+
     this.db.exec(
       'CREATE UNIQUE INDEX IF NOT EXISTS idx_players_player_no ON players(player_no) WHERE player_no IS NOT NULL'
     );
 
-    const userCols = new Set(
-      this.db
-        .prepare('PRAGMA table_info(users)')
-        .all()
-        .map((c) => c.name)
+    applyMigration(3, 'user_token_version', () => {
+      const userCols = new Set(
+        this.db
+          .prepare('PRAGMA table_info(users)')
+          .all()
+          .map((c) => c.name)
+      );
+      if (!userCols.has('token_version')) {
+        this.db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1');
+      }
+    });
+  }
+
+  getSchemaVersion() {
+    return Number(
+      this.db.prepare('SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations').get()?.v || 0
     );
-    if (!userCols.has('token_version')) {
-      this.db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1');
+  }
+
+  createBackupSnapshot(destPath) {
+    const resolved = path.resolve(destPath);
+    fs.mkdirSync(path.dirname(resolved), { recursive: true });
+    if (fs.existsSync(resolved)) {
+      fs.unlinkSync(resolved);
     }
+    const escaped = resolved.replace(/'/g, "''");
+    this.db.exec(`VACUUM INTO '${escaped}'`);
+    return resolved;
   }
 
   #hashPassword(password) {
@@ -262,26 +301,46 @@ export class AuctionDatabase {
         }
       }
 
+      const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
       const adminUser = this.seedUsers?.adminUsername || process.env.ADMIN_USERNAME || 'admin';
-      const adminPass = this.seedUsers?.adminPassword || process.env.ADMIN_PASSWORD || 'Ppl002venu';
+      const adminPass =
+        this.seedUsers?.adminPassword ??
+        process.env.ADMIN_PASSWORD ??
+        (isProd ? '' : 'Ppl002venu');
       const spectatorUser =
         this.seedUsers?.spectatorUsername || process.env.SPECTATOR_USERNAME || 'spectator';
       const spectatorPass =
-        this.seedUsers?.spectatorPassword || process.env.SPECTATOR_PASSWORD || 'spectator123';
+        this.seedUsers?.spectatorPassword ??
+        process.env.SPECTATOR_PASSWORD ??
+        (isProd ? '' : 'spectator123');
 
-      const upsertDefaultUser = (username, password, role) => {
-        const existing = this.db.prepare('SELECT id FROM users WHERE username = ?').get(username);
-        if (!existing) {
+      const existingAdmins = this.db
+        .prepare("SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin'")
+        .get().cnt;
+      if (existingAdmins === 0) {
+        if (!adminPass) {
+          throw new Error('ADMIN_PASSWORD must be configured before initializing a production database.');
+        }
+        this.db
+          .prepare('INSERT INTO users (id, username, password_hash, role, token_version) VALUES (?, ?, ?, ?, 1)')
+          .run(randomUUID(), adminUser, this.#hashPassword(adminPass), 'admin');
+      }
+
+      const existingSpectators = this.db
+        .prepare("SELECT COUNT(*) AS cnt FROM users WHERE role = 'spectator'")
+        .get().cnt;
+      if (existingSpectators === 0 && spectatorPass) {
+        const spectatorDup = this.db
+          .prepare('SELECT id FROM users WHERE username = ?')
+          .get(spectatorUser);
+        if (!spectatorDup) {
           this.db
             .prepare(
-              'INSERT INTO users (id, username, password_hash, role) VALUES (?, ?, ?, ?)'
+              'INSERT INTO users (id, username, password_hash, role, token_version) VALUES (?, ?, ?, ?, 1)'
             )
-            .run(randomUUID(), username, this.#hashPassword(password), role);
+            .run(randomUUID(), spectatorUser, this.#hashPassword(spectatorPass), 'spectator');
         }
-      };
-
-      upsertDefaultUser(adminUser, adminPass, 'admin');
-      upsertDefaultUser(spectatorUser, spectatorPass, 'spectator');
+      }
     });
   }
 

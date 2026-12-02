@@ -1,8 +1,15 @@
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import compression from 'compression';
 import express from 'express';
+import rateLimit from 'express-rate-limit';
+import helmet from 'helmet';
 import { WebSocketServer, WebSocket } from 'ws';
+import { loadConfig } from './src/config.js';
+import { createLogger, createHttpLogger } from './src/logger.js';
 import { AuctionDatabase, DomainError } from './src/db.js';
 import { createAuth } from './src/auth.js';
 import {
@@ -20,33 +27,127 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+function isOriginAllowed(originOrReferer, req, allowedOrigins) {
+  if (!originOrReferer) return true;
+  let parsed;
+  try {
+    parsed = new URL(originOrReferer);
+  } catch {
+    return false;
+  }
+  const normalized = `${parsed.protocol}//${parsed.host}`;
+  if (allowedOrigins?.has(normalized)) return true;
+
+  const rawHost = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '')
+    .split(',')[0]
+    .trim();
+  if (!rawHost) return false;
+  return parsed.host.toLowerCase() === rawHost.toLowerCase();
+}
+
 /**
  * Builds the Express + WebSocket + SQLite auction server.
  * Accepts optional overrides for testing.
  */
 export function createAppServer(options = {}) {
-  const dbPath = options.dbPath || process.env.DB_PATH || path.join(__dirname, 'data', 'auction.db');
-  const uploadsDir =
-    options.uploadsDir || process.env.UPLOADS_DIR || path.join(__dirname, 'data', 'uploads');
+  const config = loadConfig(options);
+  const logger = options.logger || createLogger(config.logLevel);
   const publicDir = options.publicDir || path.join(__dirname, 'public');
+  const uploadsDir = config.uploadsDir;
+  const dbPath = config.dbPath;
+  const backupsDir = config.backupsDir;
 
-  const db = new AuctionDatabase(dbPath, options.seedUsers);
+  const db = new AuctionDatabase(dbPath, config.seedUsers);
   const auth = createAuth({
     db,
-    secret: options.secret,
+    secret: config.secret,
   });
 
   const app = express();
   app.disable('x-powered-by');
+  if (config.trustProxy !== false) {
+    app.set('trust proxy', config.trustProxy);
+  }
+
+  app.use(createHttpLogger(logger));
+  app.use(
+    helmet({
+      crossOriginEmbedderPolicy: false,
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+          fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+          imgSrc: ["'self'", 'data:', 'blob:'],
+          connectSrc: ["'self'", 'ws:', 'wss:'],
+          objectSrc: ["'none'"],
+          baseUri: ["'self'"],
+          frameAncestors: ["'none'"],
+          formAction: ["'self'"],
+        },
+      },
+    })
+  );
+  app.use(compression());
   app.use(express.json({ limit: '50mb' }));
 
-  app.use((_req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    next();
+  // CSRF Origin / Referer protection for state-changing requests
+  app.use((req, res, next) => {
+    if (!['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)) {
+      return next();
+    }
+    const origin = req.headers.origin;
+    const referer = req.headers.referer;
+    if (origin && !isOriginAllowed(origin, req, config.allowedOrigins)) {
+      return res.status(403).json({
+        error: 'Cross-site request blocked (invalid Origin).',
+        code: 'CSRF_ORIGIN_BLOCKED',
+      });
+    }
+    if (!origin && referer && !isOriginAllowed(referer, req, config.allowedOrigins)) {
+      return res.status(403).json({
+        error: 'Cross-site request blocked (invalid Referer).',
+        code: 'CSRF_REFERER_BLOCKED',
+      });
+    }
+    return next();
+  });
+
+  const loginLimiter = rateLimit({
+    windowMs: Number(options.loginRateLimitWindowMs || 15 * 60 * 1000),
+    limit: Number(options.loginRateLimitMax || 25),
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: {
+      error: 'Too many login attempts. Please wait a few minutes and try again.',
+      code: 'RATE_LIMITED',
+    },
+  });
+
+  const heavyOpLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: Number(options.importRateLimitMax || 30),
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: {
+      error: 'Too many import or backup requests. Please wait a moment and try again.',
+      code: 'RATE_LIMITED',
+    },
   });
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({
+    server,
+    path: '/ws',
+    verifyClient: ({ origin, req }, cb) => {
+      if (!isOriginAllowed(origin, req, config.allowedOrigins)) {
+        return cb(false, 403, 'Origin not allowed');
+      }
+      return cb(true);
+    },
+  });
 
   function getPresenceStats() {
     let totalClients = 0;
@@ -218,11 +319,15 @@ export function createAppServer(options = {}) {
   wsHeartbeatTimer.unref();
 
   // --- Static files ---
-  app.use('/uploads', express.static(uploadsDir, { fallthrough: true, maxAge: '7d' }));
+  app.use('/uploads', express.static(uploadsDir, { fallthrough: true, maxAge: '7d', immutable: true }));
   app.use(
     express.static(publicDir, {
-      setHeaders: (res) => {
-        res.setHeader('Cache-Control', 'no-cache');
+      setHeaders: (res, filePath) => {
+        if (/\.(html|js|css)$/i.test(filePath)) {
+          res.setHeader('Cache-Control', 'no-cache');
+        } else {
+          res.setHeader('Cache-Control', 'public, max-age=86400');
+        }
       },
     })
   );
@@ -230,11 +335,17 @@ export function createAppServer(options = {}) {
   // --- Health, Auth & Read endpoints ---
   app.get('/api/health', (_req, res) => {
     const stats = getPresenceStats();
-    res.json({ ok: true, clients: stats.totalClients, spectators: stats.spectatorCount });
+    res.json({
+      ok: true,
+      uptimeSeconds: Math.floor(process.uptime()),
+      schemaVersion: db.getSchemaVersion(),
+      clients: stats.totalClients,
+      spectators: stats.spectatorCount,
+    });
   });
 
   app.get('/api/auth/status', auth.statusHandler);
-  app.post('/api/auth/login', auth.loginHandler);
+  app.post('/api/auth/login', loginLimiter, auth.loginHandler);
   app.post('/api/auth/logout', (req, res) => {
     const session = auth.getSession(req);
     auth.logoutHandler(req, res);
@@ -395,7 +506,7 @@ export function createAppServer(options = {}) {
     res.send(buf);
   });
 
-  app.post('/api/players/import', auth.requireAdmin, async (req, res, next) => {
+  app.post('/api/players/import', auth.requireAdmin, heavyOpLimiter, async (req, res, next) => {
     try {
       req.setTimeout(0);
       res.setTimeout(0);
@@ -489,7 +600,7 @@ export function createAppServer(options = {}) {
     }
   });
 
-  app.post('/api/players/import-photos-zip', auth.requireAdmin, (req, res, next) => {
+  app.post('/api/players/import-photos-zip', auth.requireAdmin, heavyOpLimiter, (req, res, next) => {
     try {
       const rawData = String(req.body?.zipDataBase64 || '').trim();
       if (!rawData) {
@@ -787,6 +898,29 @@ export function createAppServer(options = {}) {
     }
   });
 
+  app.get('/api/admin/backup', auth.requireAdmin, heavyOpLimiter, (_req, res, next) => {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const tmpFile = path.join(os.tmpdir(), `ppl-backup-${stamp}-${process.pid}.db`);
+    try {
+      db.createBackupSnapshot(tmpFile);
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="ppl-auction-backup-${stamp}.db"`
+      );
+      const buf = fs.readFileSync(tmpFile);
+      res.send(buf);
+    } catch (err) {
+      next(err);
+    } finally {
+      try {
+        if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+      } catch {
+        // Ignore cleanup failure
+      }
+    }
+  });
+
   app.post('/api/reset', auth.requireAdmin, (_req, res, next) => {
     try {
       const { photoUrls } = db.resetAll();
@@ -800,37 +934,92 @@ export function createAppServer(options = {}) {
     }
   });
 
-  // Error handler
-  app.use((err, _req, res, _next) => {
+  // Safe error handler (never expose internal stack traces to clients)
+  app.use((err, req, res, _next) => {
     if (err instanceof DomainError) {
       return res.status(err.status).json({ error: err.message });
     }
     if (err?.type === 'entity.too.large') {
-      return res.status(413).json({ error: 'Payload too large. Please use a smaller image.' });
+      return res.status(413).json({ error: 'Payload too large. Please use a smaller file.' });
     }
-    console.error('[server error]', err);
+    (req.log || logger).error({ err }, 'Unhandled server error');
     return res.status(500).json({ error: 'Internal server error.' });
   });
 
+  let autoBackupTimer = null;
+  function runAutoBackupSnapshot() {
+    if (config.dbPath === ':memory:') return null;
+    try {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const target = path.join(backupsDir, `auction-${stamp}.db`);
+      db.createBackupSnapshot(target);
+
+      const files = fs
+        .readdirSync(backupsDir)
+        .filter((f) => f.startsWith('auction-') && f.endsWith('.db'))
+        .sort();
+      while (files.length > 10) {
+        const oldest = files.shift();
+        if (oldest) fs.unlinkSync(path.join(backupsDir, oldest));
+      }
+      return target;
+    } catch (err) {
+      logger.error({ err }, 'Scheduled database backup failed');
+      return null;
+    }
+  }
+
+  if (config.backupIntervalMs > 0 && config.dbPath !== ':memory:') {
+    autoBackupTimer = setInterval(runAutoBackupSnapshot, config.backupIntervalMs);
+    autoBackupTimer.unref();
+  }
+
+  let closed = false;
   function closeAll() {
+    if (closed) return;
+    closed = true;
     clearInterval(wsHeartbeatTimer);
+    if (autoBackupTimer) clearInterval(autoBackupTimer);
     for (const client of wss.clients) {
-      client.terminate();
+      try {
+        client.close(1001, 'Server restarting');
+      } catch {
+        client.terminate();
+      }
     }
     wss.close();
     server.close();
     db.close();
   }
 
-  return { app, server, wss, db, closeAll };
+  return { app, server, wss, db, logger, config, runAutoBackupSnapshot, closeAll };
 }
 
 // Start server when run directly
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === __filename;
 if (isMain) {
-  const port = Number(process.env.PORT || 3000);
-  const { server } = createAppServer();
-  server.listen(port, () => {
-    console.log(`PPL Season 2 Auction Control Room running at http://localhost:${port}`);
+  const { server, logger, config, closeAll } = createAppServer();
+
+  const shutdown = (signal) => {
+    logger.info({ signal }, 'Graceful shutdown initiated');
+    closeAll();
+    const forceTimer = setTimeout(() => process.exit(1), 5000);
+    forceTimer.unref();
+    server.once('close', () => process.exit(0));
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('unhandledRejection', (reason) => {
+    logger.error({ err: reason }, 'Unhandled promise rejection');
+  });
+  process.on('uncaughtException', (err) => {
+    logger.fatal({ err }, 'Uncaught exception');
+    closeAll();
+    process.exit(1);
+  });
+
+  server.listen(config.port, config.host, () => {
+    logger.info({ host: config.host, port: config.port, env: config.nodeEnv }, 'PPL Season 2 Auction Control Room listening');
   });
 }
