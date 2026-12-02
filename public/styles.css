@@ -368,8 +368,8 @@ body {
   bottom: calc(max(16px, env(safe-area-inset-bottom)) + 54px);
   z-index: 25;
   width: min(320px, calc(100vw - 32px));
-  max-height: calc(100dvh - 100px);
-  overflow-y: auto;
+  max-height: none;
+  overflow-y: visible;
   padding: 16px;
   border-radius: 18px;
   background: linear-gradient(145deg, rgba(22, 34, 58, 0.72), rgba(10, 17, 32, 0.62));
