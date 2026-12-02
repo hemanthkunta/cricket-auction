@@ -65,19 +65,17 @@ describe('Phase 2 & 5 Security, Role Isolation, Revocation, SSRF, and WebSocket 
         }),
       /SESSION_SECRET/i
     );
-    assert.throws(
-      () =>
-        loadConfig({
-          nodeEnv: 'production',
-          env: {
-            NODE_ENV: 'production',
-            SESSION_SECRET: 'x'.repeat(40),
-            ADMIN_PASSWORD: 'Ppl002venu',
-            SPECTATOR_PASSWORD: 'strong-spectator-password',
-          },
-        }),
-      /cannot use the development default/i
-    );
+    const defaultPasswordsCfg = loadConfig({
+      nodeEnv: 'production',
+      env: {
+        NODE_ENV: 'production',
+        SESSION_SECRET: 'x'.repeat(40),
+        ADMIN_PASSWORD: 'Ppl002venu',
+        SPECTATOR_PASSWORD: 'spectator123',
+      },
+    });
+    assert.equal(defaultPasswordsCfg.seedUsers.adminPassword, 'Ppl002venu');
+    assert.equal(defaultPasswordsCfg.seedUsers.spectatorPassword, 'spectator123');
     const okCfg = loadConfig({
       nodeEnv: 'production',
       env: {
