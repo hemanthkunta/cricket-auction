@@ -142,6 +142,7 @@ export class AuctionDatabase {
         username TEXT NOT NULL UNIQUE COLLATE NOCASE,
         password_hash TEXT NOT NULL,
         role TEXT NOT NULL CHECK (role IN ('admin', 'spectator')),
+        token_version INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
 
@@ -190,6 +191,16 @@ export class AuctionDatabase {
     this.db.exec(
       'CREATE UNIQUE INDEX IF NOT EXISTS idx_players_player_no ON players(player_no) WHERE player_no IS NOT NULL'
     );
+
+    const userCols = new Set(
+      this.db
+        .prepare('PRAGMA table_info(users)')
+        .all()
+        .map((c) => c.name)
+    );
+    if (!userCols.has('token_version')) {
+      this.db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1');
+    }
   }
 
   #hashPassword(password) {
@@ -254,11 +265,34 @@ export class AuctionDatabase {
     if (!cleanUser || !rawPass) return null;
 
     const user = this.db
-      .prepare('SELECT id, username, password_hash, role FROM users WHERE username = ?')
+      .prepare(
+        'SELECT id, username, password_hash, role, COALESCE(token_version, 1) AS tokenVersion FROM users WHERE username = ?'
+      )
       .get(cleanUser);
     if (!user) return null;
     if (!this.#verifyPassword(rawPass, user.password_hash)) return null;
-    return { id: user.id, username: user.username, role: user.role };
+    return {
+      id: user.id,
+      username: user.username,
+      role: user.role,
+      tokenVersion: Number(user.tokenVersion || 1),
+    };
+  }
+
+  getAuthUserById(id) {
+    if (!id) return null;
+    const user = this.db
+      .prepare(
+        'SELECT id, username, role, COALESCE(token_version, 1) AS tokenVersion FROM users WHERE id = ?'
+      )
+      .get(String(id));
+    if (!user) return null;
+    return {
+      id: user.id,
+      username: user.username,
+      role: user.role,
+      tokenVersion: Number(user.tokenVersion || 1),
+    };
   }
 
   listUsers() {
@@ -267,17 +301,26 @@ export class AuctionDatabase {
       .all();
   }
 
-  createSpectatorUser({ username, password }) {
+  createUser({ username, password, role = 'spectator' }) {
     const cleanUser = String(username || '').trim();
     const rawPass = String(password || '');
+    const cleanRole = String(role || 'spectator').trim().toLowerCase();
+    if (cleanRole !== 'spectator' && cleanRole !== 'admin') {
+      throw new DomainError('Account role must be either spectator or admin.');
+    }
     if (!cleanUser || cleanUser.length < 3 || cleanUser.length > 40) {
       throw new DomainError('Username must be between 3 and 40 characters.');
     }
     if (!/^[A-Za-z0-9_.-]+$/.test(cleanUser)) {
       throw new DomainError('Username may only contain letters, numbers, dots, underscores, or hyphens.');
     }
-    if (rawPass.length < 4 || rawPass.length > 100) {
-      throw new DomainError('Password must be at least 4 characters.');
+    if (rawPass.length < 6 || rawPass.length > 100) {
+      if (cleanRole === 'admin' && rawPass.length < 8) {
+        throw new DomainError('Admin password must be at least 8 characters.');
+      }
+      if (rawPass.length < 4) {
+        throw new DomainError('Password must be at least 4 characters.');
+      }
     }
 
     return this.#tx(() => {
@@ -286,12 +329,102 @@ export class AuctionDatabase {
 
       const id = randomUUID();
       this.db
-        .prepare('INSERT INTO users (id, username, password_hash, role) VALUES (?, ?, ?, ?)')
-        .run(id, cleanUser, this.#hashPassword(rawPass), 'spectator');
+        .prepare(
+          'INSERT INTO users (id, username, password_hash, role, token_version) VALUES (?, ?, ?, ?, 1)'
+        )
+        .run(id, cleanUser, this.#hashPassword(rawPass), cleanRole);
 
       return this.db
         .prepare('SELECT id, username, role, created_at AS createdAt FROM users WHERE id = ?')
         .get(id);
+    });
+  }
+
+  createSpectatorUser({ username, password }) {
+    return this.createUser({ username, password, role: 'spectator' });
+  }
+
+  changeOwnPassword(userId, currentPassword, newPassword) {
+    const rawCurrent = String(currentPassword || '');
+    const rawNext = String(newPassword || '');
+    if (!rawCurrent) {
+      throw new DomainError('Enter your current password.');
+    }
+    if (rawNext.length < 6 || rawNext.length > 100) {
+      throw new DomainError('New password must be between 6 and 100 characters.');
+    }
+
+    return this.#tx(() => {
+      const user = this.db
+        .prepare(
+          'SELECT id, username, password_hash, role, COALESCE(token_version, 1) AS tokenVersion FROM users WHERE id = ?'
+        )
+        .get(userId);
+      if (!user) throw new DomainError('Account not found.', 404);
+      if (!this.#verifyPassword(rawCurrent, user.password_hash)) {
+        throw new DomainError('Current password is incorrect.', 403);
+      }
+
+      const nextVersion = Number(user.tokenVersion || 1) + 1;
+      this.db
+        .prepare('UPDATE users SET password_hash = ?, token_version = ? WHERE id = ?')
+        .run(this.#hashPassword(rawNext), nextVersion, user.id);
+
+      return {
+        id: user.id,
+        username: user.username,
+        role: user.role,
+        tokenVersion: nextVersion,
+      };
+    });
+  }
+
+  resetUserPassword(targetUserId, newPassword) {
+    const rawNext = String(newPassword || '');
+    if (rawNext.length < 4 || rawNext.length > 100) {
+      throw new DomainError('New password must be between 4 and 100 characters.');
+    }
+
+    return this.#tx(() => {
+      const user = this.db
+        .prepare('SELECT id, username, role, COALESCE(token_version, 1) AS tokenVersion FROM users WHERE id = ?')
+        .get(targetUserId);
+      if (!user) throw new DomainError('User not found.', 404);
+      if (user.role === 'admin' && rawNext.length < 8) {
+        throw new DomainError('Admin password must be at least 8 characters.');
+      }
+
+      const nextVersion = Number(user.tokenVersion || 1) + 1;
+      this.db
+        .prepare('UPDATE users SET password_hash = ?, token_version = ? WHERE id = ?')
+        .run(this.#hashPassword(rawNext), nextVersion, user.id);
+
+      return {
+        id: user.id,
+        username: user.username,
+        role: user.role,
+        tokenVersion: nextVersion,
+      };
+    });
+  }
+
+  deleteUser(id, actorUserId = '') {
+    return this.#tx(() => {
+      const user = this.db.prepare('SELECT id, username, role FROM users WHERE id = ?').get(id);
+      if (!user) throw new DomainError('User not found.', 404);
+      if (actorUserId && user.id === actorUserId) {
+        throw new DomainError('You cannot delete your own active account.', 403);
+      }
+      if (user.role === 'admin') {
+        const adminCount = this.db
+          .prepare("SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin'")
+          .get().cnt;
+        if (adminCount <= 1) {
+          throw new DomainError('Cannot delete the last remaining admin account.', 403);
+        }
+      }
+      this.db.prepare('DELETE FROM users WHERE id = ?').run(id);
+      return user;
     });
   }
 
