@@ -2349,7 +2349,8 @@ tbody tr.is-selected {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+  text-align: center;
   gap: 10px 18px;
 }
 
@@ -2357,6 +2358,7 @@ tbody tr.is-selected {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   font-size: 13px;
   color: var(--muted);
