@@ -254,6 +254,35 @@ export class AuctionDatabase {
         this.db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1');
       }
     });
+
+    // Migration 4: Update admin/spectator passwords to match current environment variables
+    applyMigration(4, 'update_user_passwords', () => {
+      const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+      const adminUser = this.seedUsers?.adminUsername || process.env.ADMIN_USERNAME || 'admin';
+      const adminPass =
+        this.seedUsers?.adminPassword ??
+        process.env.ADMIN_PASSWORD ??
+        (isProd ? '' : 'Ppl002venu');
+      const spectatorUser =
+        this.seedUsers?.spectatorUsername || process.env.SPECTATOR_USERNAME || 'spectator';
+      const spectatorPass =
+        this.seedUsers?.spectatorPassword ??
+        process.env.SPECTATOR_PASSWORD ??
+        (isProd ? '' : 'spectator123');
+
+      if (adminPass) {
+        const adminHash = this.#hashPassword(adminPass);
+        this.db
+          .prepare('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE username = ? AND role = \'admin\'')
+          .run(adminHash, adminUser);
+      }
+      if (spectatorPass) {
+        const spectatorHash = this.#hashPassword(spectatorPass);
+        this.db
+          .prepare('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE username = ? AND role = \'spectator\'')
+          .run(spectatorHash, spectatorUser);
+      }
+    });
   }
 
   getSchemaVersion() {
