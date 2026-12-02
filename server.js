@@ -143,6 +143,7 @@ export function createAppServer(options = {}) {
   const wss = new WebSocketServer({
     server,
     path: '/ws',
+    perMessageDeflate: false,
     verifyClient: ({ origin, req }, cb) => {
       if (!isOriginAllowed(origin, req, config.allowedOrigins)) {
         return cb(false, 403, 'Origin not allowed');
@@ -214,24 +215,30 @@ export function createAppServer(options = {}) {
     }
   }
 
+  let presenceBroadcastTimer = null;
   function broadcastPresence() {
-    const stats = getPresenceStats();
-    const adminPayload = JSON.stringify({
-      type: 'presence',
-      connectedClients: stats.totalClients,
-      presence: stats,
-    });
-    const publicPayload = JSON.stringify({
-      type: 'presence',
-      connectedClients: stats.totalClients,
-      presence: buildPresenceForRole('spectator', stats),
-    });
+    clearTimeout(presenceBroadcastTimer);
+    presenceBroadcastTimer = setTimeout(() => {
+      presenceBroadcastTimer = null;
+      const stats = getPresenceStats();
+      const adminPayload = JSON.stringify({
+        type: 'presence',
+        connectedClients: stats.totalClients,
+        presence: stats,
+      });
+      const publicPayload = JSON.stringify({
+        type: 'presence',
+        connectedClients: stats.totalClients,
+        presence: buildPresenceForRole('spectator', stats),
+      });
 
-    for (const client of wss.clients) {
-      if (client.readyState === WebSocket.OPEN) {
-        client.send(client.user?.role === 'admin' ? adminPayload : publicPayload);
+      for (const client of wss.clients) {
+        if (client.readyState === WebSocket.OPEN) {
+          client.send(client.user?.role === 'admin' ? adminPayload : publicPayload);
+        }
       }
-    }
+    }, 30);
+    presenceBroadcastTimer.unref?.();
   }
 
   function disconnectUserSockets(userId, reason = 'Session revoked') {
@@ -321,6 +328,7 @@ export function createAppServer(options = {}) {
   wsHeartbeatTimer.unref();
 
   // --- Static files ---
+  app.get('/favicon.ico', (_req, res) => res.status(204).end());
   app.use('/uploads', express.static(uploadsDir, { fallthrough: true, maxAge: '7d', immutable: true }));
   app.use(
     express.static(publicDir, {
@@ -980,6 +988,7 @@ export function createAppServer(options = {}) {
   function closeAll() {
     if (closed) return;
     closed = true;
+    clearTimeout(presenceBroadcastTimer);
     clearInterval(wsHeartbeatTimer);
     if (autoBackupTimer) clearInterval(autoBackupTimer);
     for (const client of wss.clients) {
@@ -1021,7 +1030,7 @@ if (isMain) {
     process.exit(1);
   });
 
-  server.listen(config.port, config.host, () => {
+  server.listen(config.port, config.host, 1024, () => {
     logger.info({ host: config.host, port: config.port, env: config.nodeEnv }, 'PPL Season 2 Auction Control Room listening');
   });
 }

@@ -28,6 +28,15 @@ export default [
     },
   },
   {
+    files: ['tests/e2e/**/*.js'],
+    languageOptions: {
+      globals: {
+        ...globals.node,
+        ...globals.browser,
+      },
+    },
+  },
+  {
     files: ['public/**/*.js'],
     languageOptions: {
       ecmaVersion: 2025,
