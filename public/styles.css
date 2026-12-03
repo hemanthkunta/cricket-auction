@@ -34,6 +34,14 @@ body {
   overflow-x: hidden;
 }
 
+/* Flex children default to min-width:auto, which lets wide content
+   (the horizontal tab strip) push the whole page past the screen edge.
+   Reset that so every top-level section stays inside the viewport. */
+body > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
 /* Floating stadium lighting bokeh dots */
 .bg-lights {
   position: fixed;
@@ -511,6 +519,8 @@ button.kb-active {
   position: relative;
   z-index: 1;
   min-height: auto;
+  width: 100%;
+  min-width: 0;
   display: grid;
   place-items: center;
   padding: 24px 4%;
@@ -724,6 +734,8 @@ button.kb-active {
 .wrap {
   position: relative;
   z-index: 1;
+  width: 100%;
+  min-width: 0;
   max-width: 1400px;
   margin: auto;
   padding: 22px 4% 84px;
@@ -752,7 +764,12 @@ button.kb-active {
 
 .tablist-scroll {
   overflow-x: auto;
+  overflow-y: hidden;
+  min-width: 0;
+  max-width: 100%;
   margin-bottom: 18px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
 }
 
 .tabs {
@@ -2341,6 +2358,8 @@ tbody tr.is-selected {
 .site-footer {
   position: relative;
   z-index: 1;
+  width: 100%;
+  min-width: 0;
   margin-top: 24px;
   padding: 14px 4%;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
@@ -2450,64 +2469,54 @@ tbody tr.is-selected {
    Reduces GPU/CPU load, disables heavy effects, saves battery
    ============================================================ */
 @media (max-width: 768px) {
-  /* 1. Disable fixed background attachment (biggest battery drain) */
+  /* 1. Fixed background attachment repaints the whole page on every scroll */
   body {
     background-attachment: scroll !important;
   }
 
-  /* 2. Disable non-essential animations (floating dots, brand, text shine, etc.) */
+  /* 2. Kill every backdrop blur on mobile.
+        Chrome promotes each backdrop-filter to its own GPU layer; this app
+        had 466 of them (buttons, inputs, pills, table heads, badges).
+        Backgrounds stay semi-transparent so the glass look survives. */
+  *,
+  *::before,
+  *::after {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  /* 3. Disable decorative animations. Functional feedback still plays:
+        .input-shake (login error) and .sold-stamp-round.stamp-animate (slam). */
   .bg-lights,
   .light-dot,
+  .float-dot,
   .brand::before,
   .brand-cup,
   .brand-title,
+  .brand-ppl,
+  .brand-season,
+  .brand-sub,
   .brand-sub::after,
   .login-card::before,
   .login-card::after,
-  .float-dot,
+  .login-card .login-title,
+  .login-card .login-title::after,
+  .login-card label,
   .cup-float-shine,
   .brand-aura-pulse,
   .brand-bar-pulse,
   .brand-glow-pulse,
   .text-shine,
+  .sold-stamp-round,
+  .sold-stamp-round.is-unsold,
+  .sold-stamp-round span,
   .sold-stamp-round::before,
   .sold-stamp-round::after,
-  .login-edge-orbit,
-  .cup-float-shine {
+  .login-edge-orbit {
     animation: none !important;
-    transform: none !important;
   }
 
-  /* 3. Disable heavy backdrop-filter/blur (major GPU drain) */
-  .settings-menu,
-  .box,
-  .card,
-  .login-card,
-  .teamcard,
-  .results-dropdown,
-  dialog[open],
-  .settings-menu,
-  .watchers-watermark,
-  .toast,
-  .avatar-frame,
-  .thumb-wrap,
-  .player-thumb,
-  .player-thumb-placeholder,
-  .avatar-frame::before,
-  .brand::before,
-  .login-card::before,
-  .login-card::after,
-  .topbar,
-  .tabs,
-  .watchers-watermark,
-  .connection-banner,
-  .site-footer,
-  .settings-menu {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-  }
-
-  /* 4. Simplify box-shadows (reduce GPU compositing layers) */
+  /* 4. Simplify box-shadows (fewer composited layers) */
   .box,
   .card,
   .login-card,
@@ -2531,19 +2540,19 @@ tbody tr.is-selected {
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3) !important;
   }
 
-  /* 5. Disable fixed position elements that create compositor layers */
+  /* 5. Background lights no longer create a fixed compositor layer */
   .bg-lights {
     position: absolute !important;
   }
 
-  /* 6. Reduce will-change / transform animations */
+  /* 6. Drop will-change hints so the GPU can release layers */
   .light-dot,
   .brand-cup,
   .cup-float-shine {
     will-change: auto !important;
   }
 
-  /* 7. Keep essential UI animations (buttons, form focus) */
+  /* 7. Keep essential UI transitions snappy */
   button,
   input,
   select,
@@ -2551,9 +2560,41 @@ tbody tr.is-selected {
     transition: transform 0.1s ease, background 0.18s ease, box-shadow 0.18s ease !important;
   }
 
-  /* 8. Ensure fixed background scrolls normally */
-  body {
-    background-attachment: scroll !important;
+  /* 8. Two-column franchise cards on phones wide enough for it,
+        which cuts the live-auction page roughly 400px of vertical scroll. */
+  @media (min-width: 400px) {
+    .teamgrid,
+    .teamgrid-single {
+      grid-template-columns: repeat(2, 1fr);
+    }
+    .teamcard {
+      padding: 11px 12px;
+    }
+    .teamcard .actions {
+      gap: 6px;
+    }
+    .teamcard .actions button {
+      flex: 1;
+    }
+  }
+
+  /* 9. Compact the tab strip so all five tabs fit on a phone screen.
+        The 5th tab ("Stream Viewers") was pushed off-screen. */
+  .tabs {
+    gap: 6px;
+  }
+  .tabs [role='tab'] {
+    font-size: 12px;
+    padding: 8px 7px;
+    letter-spacing: 0.2px;
+  }
+
+  /* 10. Stat cards: 3 across is too cramped on narrow phones */
+  .grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .grid.grid-4 {
+    grid-template-columns: repeat(2, 1fr);
   }
 }
 
@@ -2561,22 +2602,29 @@ tbody tr.is-selected {
 @media (prefers-reduced-motion: reduce) {
   .bg-lights,
   .light-dot,
+  .float-dot,
   .brand::before,
   .brand-cup,
   .brand-title,
+  .brand-ppl,
+  .brand-season,
+  .brand-sub,
   .brand-sub::after,
   .login-card::before,
   .login-card::after,
-  .float-dot,
+  .login-card .login-title,
+  .login-card .login-title::after,
+  .login-card label,
   .cup-float-shine,
   .brand-aura-pulse,
   .brand-bar-pulse,
   .brand-glow-pulse,
   .text-shine,
+  .sold-stamp-round,
+  .sold-stamp-round.is-unsold,
   .sold-stamp-round::before,
   .sold-stamp-round::after,
-  .login-edge-orbit,
-  .cup-float-shine {
+  .login-edge-orbit {
     animation: none !important;
     transition: none !important;
   }
