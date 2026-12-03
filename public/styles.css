@@ -2540,6 +2540,30 @@ tbody tr.is-selected {
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3) !important;
   }
 
+  /* 4b. Without backdrop blur the glass panels become see-through and the
+         page content bleeds through them. Compensate with more opaque
+         backgrounds so text stays crisp and readable. */
+  :root {
+    --glass-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.1), rgba(11, 19, 35, 0.82));
+    --glass-bg-strong: linear-gradient(145deg, rgba(255, 255, 255, 0.12), rgba(10, 18, 34, 0.9));
+  }
+  .settings-menu {
+    background: linear-gradient(145deg, rgba(20, 31, 53, 0.97), rgba(9, 15, 28, 0.97));
+  }
+  .results-dropdown,
+  dialog[open] {
+    background: linear-gradient(145deg, rgba(20, 31, 53, 0.97), rgba(9, 15, 28, 0.97));
+  }
+  .toast {
+    background: rgba(10, 17, 32, 0.97);
+  }
+  .site-footer {
+    background: rgba(6, 10, 20, 0.94);
+  }
+  .spectator-banner {
+    background: linear-gradient(145deg, rgba(22, 34, 58, 0.95), rgba(10, 17, 32, 0.95));
+  }
+
   /* 5. Background lights no longer create a fixed compositor layer */
   .bg-lights {
     position: absolute !important;
