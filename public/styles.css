@@ -2444,3 +2444,144 @@ tbody tr.is-selected {
 .contact-dev-links a:hover {
   color: var(--gold);
 }
+
+/* ============================================================
+   MOBILE PERFORMANCE OPTIMIZATIONS (≤768px)
+   Reduces GPU/CPU load, disables heavy effects, saves battery
+   ============================================================ */
+@media (max-width: 768px) {
+  /* 1. Disable fixed background attachment (biggest battery drain) */
+  body {
+    background-attachment: scroll !important;
+  }
+
+  /* 2. Disable non-essential animations (floating dots, brand, text shine, etc.) */
+  .bg-lights,
+  .light-dot,
+  .brand::before,
+  .brand-cup,
+  .brand-title,
+  .brand-sub::after,
+  .login-card::before,
+  .login-card::after,
+  .float-dot,
+  .cup-float-shine,
+  .brand-aura-pulse,
+  .brand-bar-pulse,
+  .brand-glow-pulse,
+  .text-shine,
+  .sold-stamp-round::before,
+  .sold-stamp-round::after,
+  .login-edge-orbit,
+  .cup-float-shine {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  /* 3. Disable heavy backdrop-filter/blur (major GPU drain) */
+  .settings-menu,
+  .box,
+  .card,
+  .login-card,
+  .teamcard,
+  .results-dropdown,
+  dialog[open],
+  .settings-menu,
+  .watchers-watermark,
+  .toast,
+  .avatar-frame,
+  .thumb-wrap,
+  .player-thumb,
+  .player-thumb-placeholder,
+  .avatar-frame::before,
+  .brand::before,
+  .login-card::before,
+  .login-card::after,
+  .topbar,
+  .tabs,
+  .watchers-watermark,
+  .connection-banner,
+  .site-footer,
+  .settings-menu {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  /* 4. Simplify box-shadows (reduce GPU compositing layers) */
+  .box,
+  .card,
+  .login-card,
+  .teamcard,
+  .results-dropdown,
+  dialog[open],
+  .avatar-frame,
+  .thumb-wrap,
+  .watchers-watermark,
+  .toast,
+  .site-footer,
+  .topbar,
+  .brand::before,
+  .avatar-frame {
+    box-shadow: none !important;
+  }
+  .box,
+  .card,
+  .login-card,
+  .teamcard {
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3) !important;
+  }
+
+  /* 5. Disable fixed position elements that create compositor layers */
+  .bg-lights {
+    position: absolute !important;
+  }
+
+  /* 6. Reduce will-change / transform animations */
+  .light-dot,
+  .brand-cup,
+  .cup-float-shine {
+    will-change: auto !important;
+  }
+
+  /* 7. Keep essential UI animations (buttons, form focus) */
+  button,
+  input,
+  select,
+  .btn {
+    transition: transform 0.1s ease, background 0.18s ease, box-shadow 0.18s ease !important;
+  }
+
+  /* 8. Ensure fixed background scrolls normally */
+  body {
+    background-attachment: scroll !important;
+  }
+}
+
+/* Also respect prefers-reduced-motion for all devices */
+@media (prefers-reduced-motion: reduce) {
+  .bg-lights,
+  .light-dot,
+  .brand::before,
+  .brand-cup,
+  .brand-title,
+  .brand-sub::after,
+  .login-card::before,
+  .login-card::after,
+  .float-dot,
+  .cup-float-shine,
+  .brand-aura-pulse,
+  .brand-bar-pulse,
+  .brand-glow-pulse,
+  .text-shine,
+  .sold-stamp-round::before,
+  .sold-stamp-round::after,
+  .login-edge-orbit,
+  .cup-float-shine {
+    animation: none !important;
+    transition: none !important;
+  }
+  .light-dot {
+    animation: none !important;
+    opacity: 0.35 !important;
+  }
+}
