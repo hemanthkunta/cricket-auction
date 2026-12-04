@@ -2515,11 +2515,6 @@ tbody tr.is-selected {
   .login-edge-orbit {
     animation: none !important;
   }
-  /* Exception: the slam animation when a player is marked SOLD/UNSOLD
-     is essential feedback — keep it even on mobile. */
-  .sold-stamp-round.stamp-animate {
-    animation: sold-spin-slam 0.62s cubic-bezier(0.22, 1, 0.36, 1) both !important;
-  }
 
   /* 4. Simplify box-shadows (fewer composited layers) */
   .box,
@@ -2656,10 +2651,6 @@ tbody tr.is-selected {
   .login-edge-orbit {
     animation: none !important;
     transition: none !important;
-  }
-  /* Exception: slam animation is essential feedback — keep it even with reduced-motion. */
-  .sold-stamp-round.stamp-animate {
-    animation: sold-spin-slam 0.62s cubic-bezier(0.22, 1, 0.36, 1) both !important;
   }
   .light-dot {
     animation: none !important;
