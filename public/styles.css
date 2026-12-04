@@ -1475,6 +1475,16 @@ body.spectator-mode .avatar {
 .sold-stamp-round.stamp-animate {
   animation: sold-spin-slam 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+/* Continuous decorative animations run for ~3-4s then stop */
+.sold-stamp-round.stamp-animate::before {
+  animation: sold-ring-spin 6s linear 0.67;  /* 4s = 0.67 × 6s */
+}
+.sold-stamp-round.stamp-animate::after {
+  animation: gold-shine 2.2s ease-in-out 1.8;  /* ~4s = 1.8 × 2.2s */
+}
+.sold-stamp-round.stamp-animate span {
+  animation: text-shine 2.8s linear 1.4;  /* ~4s = 1.4 × 2.8s */
+}
 
 .sold-team-summary {
   position: relative;
@@ -2520,6 +2530,16 @@ tbody tr.is-selected {
   .sold-stamp-round.stamp-animate {
     animation: sold-spin-slam 0.62s cubic-bezier(0.22, 1, 0.36, 1) both !important;
   }
+  /* Continuous decorative animations run for ~3-4s then stop */
+  .sold-stamp-round.stamp-animate::before {
+    animation: sold-ring-spin 6s linear 0.67 !important;
+  }
+  .sold-stamp-round.stamp-animate::after {
+    animation: gold-shine 2.2s ease-in-out 1.8 !important;
+  }
+  .sold-stamp-round.stamp-animate span {
+    animation: text-shine 2.8s linear 1.4 !important;
+  }
 
   /* 4. Simplify box-shadows (fewer composited layers) */
   .box,
@@ -2660,6 +2680,16 @@ tbody tr.is-selected {
   /* Exception: slam animation is essential feedback — keep it even with reduced-motion. */
   .sold-stamp-round.stamp-animate {
     animation: sold-spin-slam 0.62s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+  }
+  /* Continuous decorative animations run for ~3-4s then stop */
+  .sold-stamp-round.stamp-animate::before {
+    animation: sold-ring-spin 6s linear 0.67 !important;
+  }
+  .sold-stamp-round.stamp-animate::after {
+    animation: gold-shine 2.2s ease-in-out 1.8 !important;
+  }
+  .sold-stamp-round.stamp-animate span {
+    animation: text-shine 2.8s linear 1.4 !important;
   }
   .light-dot {
     animation: none !important;
